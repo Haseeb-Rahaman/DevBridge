@@ -1,17 +1,18 @@
-# DevBridge (v0.1 — M1 Foundation)
+# DevBridge (v0.1 — M2 Conversation Library & Storage Foundation)
 
 DevBridge is a local-first browser extension (Manifest V3) that connects context across AI assistants and coding agents.
 
-## Current status (Milestone 1)
+## Current status (Milestone 2)
 
 Implemented:
-- Manifest V3 extension UI (`public/manifest.json` with zero extra permissions in M1).
-- Local-first project management: create, view, rename, edit brief, and delete projects with explicit confirmation.
-- Persistent browser storage via IndexedDB (`src/storage/projectRepository.ts`) behind a repository interface.
-- Domain validation and unit/storage/UI tests.
+- Manifest V3 extension UI (`public/manifest.json` with zero extra permissions in M1–M2).
+- Local-first project management: create, view, rename, edit brief, and delete projects (cascading to project conversations, captures, and messages) with explicit confirmation.
+- IndexedDB schema v2 (`devbridge_db`) with safe v1 -> v2 migration (`projects`, `conversations`, `captures`, `messages` stores).
+- Conversation, capture snapshot, and immutable message domain models with SHA-256 content hashing and repeated-capture deduplication.
+- Project-scoped Conversation Library UI and snapshot viewer.
+- JSON backup export and schema-validated restore with preview and explicit `skip` / `merge` / `overwrite` conflict resolution.
 
 Not yet implemented (upcoming milestones):
-- Conversation library, deduplication, and JSON backup/restore (M2).
 - Manual conversation capture (M3).
 - Decision & open-question curation ledger (M4).
 - Cross-assistant context package and Markdown IDE export (M5).

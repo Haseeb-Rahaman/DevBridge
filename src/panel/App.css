@@ -400,3 +400,281 @@ textarea {
 .btn-danger:hover:not(:disabled) {
   background: #b91c1c;
 }
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alert-info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+}
+
+.library-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.library-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.library-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.library-empty {
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.library-empty p {
+  margin: 0 0 8px;
+}
+
+.library-empty p:last-child {
+  margin-bottom: 0;
+}
+
+.conversation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conversation-item {
+  width: 100%;
+  text-align: left;
+  background: #f8fafc;
+  border: 1px solid #dde3ec;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.conversation-item:hover {
+  background: #eff5ff;
+  border-color: #b7d0ff;
+}
+
+.conversation-item-top,
+.viewer-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-item-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.conversation-item-meta,
+.viewer-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.platform-badge {
+  background: #e2e8f0;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.viewer-meta {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.viewer-title-row h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.source-ref {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #5c6675;
+  word-break: break-all;
+}
+
+.snapshot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.snapshot-bar select {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.message-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.message-card {
+  border: 1px solid #dde3ec;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+}
+
+.message-card.role-user {
+  border-left: 3px solid #2563eb;
+}
+
+.message-card.role-assistant {
+  border-left: 3px solid #059669;
+}
+
+.message-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.role-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #334155;
+}
+
+.message-meta {
+  font-size: 11px;
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.message-text {
+  margin: 0;
+  font-family: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+}
+
+.backup-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.backup-block h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.file-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.restore-preview {
+  margin-top: 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.restore-preview h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.preview-stats {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #334155;
+}
+
+.conflict-list {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.strategy-group {
+  border: 1px solid #dde3ec;
+  border-radius: 6px;
+  padding: 10px;
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.strategy-group legend {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.strategy-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 400;
+  font-size: 12px;
+  cursor: pointer;
+}

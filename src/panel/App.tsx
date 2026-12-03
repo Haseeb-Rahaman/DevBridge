@@ -1,21 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Project } from '../domain/project';
 import {
+  BackupRepository,
+  IndexedDBBackupRepository,
+} from '../storage/backupRepository';
+import {
+  ConversationRepository,
+  IndexedDBConversationRepository,
+} from '../storage/conversationRepository';
+import {
   IndexedDBProjectRepository,
   ProjectRepository,
 } from '../storage/projectRepository';
+import { BackupRestorePanel } from './BackupRestorePanel';
 import { CreateProjectForm } from './CreateProjectForm';
 import { ProjectDetail } from './ProjectDetail';
 import './App.css';
 
 interface AppProps {
   repository?: ProjectRepository;
+  conversationRepository?: ConversationRepository;
+  backupRepository?: BackupRepository;
 }
 
-export function App({ repository: providedRepository }: AppProps) {
+export function App({
+  repository: providedRepository,
+  conversationRepository: providedConversationRepository,
+  backupRepository: providedBackupRepository,
+}: AppProps) {
   const repository = useMemo(
     () => providedRepository ?? new IndexedDBProjectRepository(),
     [providedRepository],
+  );
+  const conversationRepository = useMemo(
+    () => providedConversationRepository ?? new IndexedDBConversationRepository(),
+    [providedConversationRepository],
+  );
+  const backupRepository = useMemo(
+    () => providedBackupRepository ?? new IndexedDBBackupRepository(),
+    [providedBackupRepository],
   );
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -23,6 +46,7 @@ export function App({ repository: providedRepository }: AppProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showBackupPanel, setShowBackupPanel] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -87,8 +111,21 @@ export function App({ repository: providedRepository }: AppProps) {
       if (!providedRepository) {
         repository.close?.();
       }
+      if (!providedConversationRepository) {
+        conversationRepository.close();
+      }
+      if (!providedBackupRepository) {
+        backupRepository.close();
+      }
     };
-  }, [providedRepository, repository]);
+  }, [
+    backupRepository,
+    conversationRepository,
+    providedBackupRepository,
+    providedConversationRepository,
+    providedRepository,
+    repository,
+  ]);
 
   const selectedProject =
     projects.find((project) => project.id === selectedId) ?? null;
@@ -176,17 +213,32 @@ export function App({ repository: providedRepository }: AppProps) {
           <p className="subtitle">Local-only context bridge (IndexedDB • unencrypted)</p>
         </div>
         {!isLoading && !loadError && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={isBusy}
-            onClick={() => {
-              setActionError(null);
-              setShowCreateForm(true);
-            }}
-          >
-            + New project
-          </button>
+          <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={isBusy}
+              onClick={() => {
+                setActionError(null);
+                setShowCreateForm(false);
+                setShowBackupPanel((prev) => !prev);
+              }}
+            >
+              {showBackupPanel ? 'Projects' : 'Backup & Restore'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={isBusy}
+              onClick={() => {
+                setActionError(null);
+                setShowBackupPanel(false);
+                setShowCreateForm(true);
+              }}
+            >
+              + New project
+            </button>
+          </div>
         )}
       </header>
 
@@ -206,13 +258,21 @@ export function App({ repository: providedRepository }: AppProps) {
             <p>Loading local projects...</p>
           </div>
         </main>
+      ) : showBackupPanel ? (
+        <main className="main-single">
+          <BackupRestorePanel
+            repository={backupRepository}
+            onRestored={fetchProjects}
+            onClose={() => setShowBackupPanel(false)}
+          />
+        </main>
       ) : projects.length === 0 && !showCreateForm ? (
         <main className="main-single">
           <div className="card empty-state">
             <h2>No projects yet</h2>
             <p>
-              Create a project to store a brief locally on this browser. All data stays on your
-              device.
+              Create a project to store a brief and conversation library locally on this browser.
+              All data stays on your device.
             </p>
             <button
               type="button"
@@ -294,6 +354,10 @@ export function App({ repository: providedRepository }: AppProps) {
                 project={selectedProject}
                 allProjects={projects}
                 isBusy={isBusy}
+                conversationRepository={conversationRepository}
+                onLibraryChanged={() => {
+                  void fetchProjects();
+                }}
                 onRename={handleRename}
                 onSaveBrief={handleSaveBrief}
                 onDelete={handleDelete}

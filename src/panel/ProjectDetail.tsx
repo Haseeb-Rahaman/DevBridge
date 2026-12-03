@@ -7,11 +7,15 @@ import {
   validateProjectBrief,
   validateProjectName,
 } from '../domain/project';
+import { ConversationRepository } from '../storage/conversationRepository';
+import { ConversationLibrary } from './ConversationLibrary';
 
 interface ProjectDetailProps {
   project: Project;
   allProjects: readonly Project[];
   isBusy: boolean;
+  conversationRepository: ConversationRepository;
+  onLibraryChanged?: () => void;
   onRename: (projectId: string, newName: string) => Promise<boolean>;
   onSaveBrief: (projectId: string, newBrief: string) => Promise<boolean>;
   onDelete: (projectId: string) => Promise<boolean>;
@@ -21,6 +25,8 @@ export function ProjectDetail({
   project,
   allProjects,
   isBusy,
+  conversationRepository,
+  onLibraryChanged,
   onRename,
   onSaveBrief,
   onDelete,
@@ -238,6 +244,13 @@ export function ProjectDetail({
         <span>Created: {new Date(project.createdAt).toLocaleString()}</span>
         <span>Updated: {new Date(project.updatedAt).toLocaleString()}</span>
       </div>
+
+      <ConversationLibrary
+        key={project.id}
+        projectId={project.id}
+        repository={conversationRepository}
+        onLibraryChanged={onLibraryChanged}
+      />
     </section>
   );
 }

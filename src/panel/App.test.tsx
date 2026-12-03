@@ -1,6 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createBackupPayload } from '../domain/backup';
+import { buildCapturePlan } from '../domain/conversation';
+import { createProjectRecord } from '../domain/project';
+import { IndexedDBBackupRepository } from '../storage/backupRepository';
+import { IndexedDBConversationRepository } from '../storage/conversationRepository';
 import {
   IndexedDBProjectRepository,
   ProjectRepository,
@@ -13,12 +18,20 @@ function uniqueDbName(label: string): string {
 }
 
 describe('App project management workflow', () => {
-  const openRepos: IndexedDBProjectRepository[] = [];
+  const openRepos: Array<{ close(): void }> = [];
 
   function makeRepo(dbName: string): IndexedDBProjectRepository {
     const repo = new IndexedDBProjectRepository(dbName);
     openRepos.push(repo);
     return repo;
+  }
+
+  function makeRepos(dbName: string) {
+    const projectRepo = new IndexedDBProjectRepository(dbName);
+    const convRepo = new IndexedDBConversationRepository(dbName);
+    const backupRepo = new IndexedDBBackupRepository(dbName);
+    openRepos.push(projectRepo, convRepo, backupRepo);
+    return { projectRepo, convRepo, backupRepo };
   }
 
   afterEach(() => {
@@ -156,5 +169,126 @@ describe('App project management workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('No projects yet')).toBeInTheDocument();
+  });
+
+  it('browses project-scoped conversations, messages, and snapshots in the library', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('library_ui');
+    const { projectRepo, convRepo, backupRepo } = makeRepos(dbName);
+
+    const project = await projectRepo.createProject({ name: 'Context Bridge' });
+    await convRepo.saveCapture({
+      projectId: project.id,
+      platform: 'claude',
+      title: 'Schema Migration Notes',
+      externalId: 'claude-42',
+      capturedAt: '2026-12-03T11:00:00.000Z',
+      messages: [
+        { role: 'user', text: 'Plan DB v2 upgrade.' },
+        { role: 'assistant', text: 'Keep existing v1 projects store untouched.' },
+      ],
+    });
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        backupRepository={backupRepo}
+      />,
+    );
+
+    expect(await screen.findByText('1 saved conversation')).toBeInTheDocument();
+    expect(screen.getByText('Schema Migration Notes')).toBeInTheDocument();
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Schema Migration Notes/i }));
+
+    expect(await screen.findByText('Plan DB v2 upgrade.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Keep existing v1 projects store untouched.'),
+    ).toBeInTheDocument();
+  });
+
+  it('rejects invalid backup files and previews conflicts before confirming restore', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('backup_ui');
+    const { projectRepo, convRepo, backupRepo } = makeRepos(dbName);
+
+    await projectRepo.createProject({
+      name: 'Alpha',
+      brief: 'Original local brief',
+    });
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        backupRepository={backupRepo}
+      />,
+    );
+
+    await screen.findByRole('heading', { name: 'Alpha' });
+    await user.click(screen.getByRole('button', { name: 'Backup & Restore' }));
+
+    const fileInput = screen.getByLabelText('Select backup JSON file');
+    const badFile = new File(['{"invalid": true}'], 'bad.json', {
+      type: 'application/json',
+    });
+    await user.upload(fileInput, badFile);
+
+    expect(
+      await screen.findByText(/Unsupported backup file: missing DevBridge identifier/i),
+    ).toBeInTheDocument();
+
+    const importedProject = createProjectRecord({
+      id: 'proj-imported-alpha',
+      name: 'Alpha',
+      brief: 'Restored brief',
+      now: '2026-12-03T12:00:00.000Z',
+    });
+    const plan = buildCapturePlan(
+      {
+        projectId: importedProject.id,
+        conversationId: 'conv-imported-1',
+        platform: 'gemini',
+        title: 'Imported Discussion',
+        capturedAt: '2026-12-03T12:05:00.000Z',
+        messages: [{ role: 'user', text: 'Imported message body' }],
+      },
+      null,
+      [],
+      null,
+    );
+    const validBackup = createBackupPayload(
+      {
+        projects: [importedProject],
+        conversations: [plan.conversation],
+        captures: [plan.capture],
+        messages: plan.newMessages,
+      },
+      2,
+      '2026-12-03T12:10:00.000Z',
+    );
+    const validFile = new File([JSON.stringify(validBackup)], 'backup.json', {
+      type: 'application/json',
+    });
+
+    await user.upload(fileInput, validFile);
+
+    expect(await screen.findByRole('region', { name: 'Import preview' })).toBeInTheDocument();
+    expect(screen.getByText(/Conflicting projects: 1/i)).toBeInTheDocument();
+
+    // Select merge so existing project brief stays intact while conversation is added.
+    await user.click(screen.getByRole('radio', { name: /Merge into existing/i }));
+    await user.click(screen.getByRole('button', { name: 'Confirm restore' }));
+
+    expect(await screen.findByText(/Restore complete \(merge\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back to projects' }));
+
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Project brief')).toHaveValue('Original local brief');
+    expect(await screen.findByText('Imported Discussion')).toBeInTheDocument();
   });
 });
