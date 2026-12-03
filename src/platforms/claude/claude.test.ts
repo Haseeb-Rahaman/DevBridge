@@ -70,4 +70,21 @@ describe('Claude DOM extractor and composer adapter', () => {
       expect(missing.code).toBe('composer_missing');
     }
   });
+
+  it('ignores hidden or disabled stop controls after Claude finishes responding', () => {
+    const html = `
+      <html><body><main>
+        <div data-testid="user-message"><div class="font-user-message">Hello Claude</div></div>
+        <div data-testid="assistant-message"><div class="font-claude-message">Done answering.</div></div>
+        <button type="button" aria-label="Stop response" disabled>Stop</button>
+        <div aria-hidden="true"><button type="button" data-testid="stop-button">Hidden</button></div>
+      </main></body></html>
+    `;
+    const doc = parseFixture(html);
+    const result = extractClaudeFromDocument(doc, 'https://claude.ai/chat/done-1');
+    expect(result.kind).toBe('extracted');
+    if (result.kind === 'extracted') {
+      expect(result.messages).toHaveLength(2);
+    }
+  });
 });

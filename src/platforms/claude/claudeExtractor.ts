@@ -54,14 +54,55 @@ export function extractClaudeFromDocument(
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
+  const isJsdom =
+    typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent ?? '');
+
+  const isVisibleNotHidden = (el: Element): boolean => {
+    if (el.closest('nav, aside, [role="navigation"], [role="dialog"]')) {
+      return false;
+    }
+    for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+      if (
+        cur.hasAttribute('hidden') ||
+        cur.hasAttribute('inert') ||
+        cur.getAttribute('aria-hidden') === 'true'
+      ) {
+        return false;
+      }
+      const inlineStyle = (cur as HTMLElement).style;
+      if (
+        inlineStyle &&
+        (inlineStyle.display === 'none' ||
+          inlineStyle.visibility === 'hidden' ||
+          inlineStyle.opacity === '0')
+      ) {
+        return false;
+      }
+      const computed = doc.defaultView?.getComputedStyle?.(cur);
+      if (
+        computed &&
+        (computed.display === 'none' ||
+          computed.visibility === 'hidden' ||
+          computed.opacity === '0')
+      ) {
+        return false;
+      }
+    }
+    if (!isJsdom && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+      return false;
+    }
+    return true;
+  };
+
   const streamingSelectors = [
     '[data-is-streaming="true"]',
-    'button[aria-label*="Stop response" i]',
-    'button[aria-label*="Stop generating" i]',
-    '[data-testid="stop-button"]',
+    'button[aria-label*="Stop response" i]:not([disabled])',
+    'button[aria-label*="Stop generating" i]:not([disabled])',
+    '[data-testid="stop-button"]:not([disabled])',
   ];
   for (const sel of streamingSelectors) {
-    if (doc.querySelector(sel)) {
+    const active = Array.from(doc.querySelectorAll(sel)).filter(isVisibleNotHidden);
+    if (active.length > 0) {
       return {
         kind: 'streaming',
         reason: 'Claude is still generating a response. Wait until generation completes before capturing.',

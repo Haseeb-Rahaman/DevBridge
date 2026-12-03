@@ -68,4 +68,42 @@ describe('Gemini DOM extractor and composer adapter', () => {
       expect(wrongHost.code).toBe('unsupported');
     }
   });
+
+  it('ignores hidden/disabled Stop buttons and extracts Angular Gemini chats without a <main> wrapper', () => {
+    const html = `
+      <html>
+        <head><title>Robotics Plan - Gemini</title></head>
+        <body>
+          <chat-window>
+            <infinite-scroller>
+              <user-query>
+                <div class="query-text">Give me 5 robotics project ideas.</div>
+              </user-query>
+              <model-response aria-busy="true">
+                <div class="markdown-main-panel">
+                  <p>1. Underwater AUV</p>
+                  <p>2. Prosthetic Arm</p>
+                </div>
+                <button type="button" aria-label="Good response">Like</button>
+              </model-response>
+            </infinite-scroller>
+            <button type="button" aria-label="Stop response" disabled>Stop</button>
+            <button type="button" aria-label="Stop listening" hidden>Stop</button>
+            <div style="display: none">
+              <button type="button" aria-label="Stop response">Hidden stop</button>
+            </div>
+          </chat-window>
+        </body>
+      </html>
+    `;
+    const doc = parseFixture(html);
+    const result = extractGeminiFromDocument(doc, 'https://gemini.google.com/app/rob123');
+
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[0]?.text).toBe('Give me 5 robotics project ideas.');
+    expect(result.messages[1]?.text).toContain('1. Underwater AUV');
+    expect(result.messages[1]?.text).toContain('2. Prosthetic Arm');
+  });
 });

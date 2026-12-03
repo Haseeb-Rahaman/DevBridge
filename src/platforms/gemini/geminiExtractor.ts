@@ -54,18 +54,85 @@ export function extractGeminiFromDocument(
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
-  const streamingControls = [
-    'button[aria-label*="Stop" i]',
+  const isJsdom =
+    typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent ?? '');
+
+  const isVisibleNotHidden = (el: Element): boolean => {
+    if (el.closest('nav, aside, [role="navigation"], [role="dialog"]')) {
+      return false;
+    }
+    for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+      if (
+        cur.hasAttribute('hidden') ||
+        cur.hasAttribute('inert') ||
+        cur.getAttribute('aria-hidden') === 'true'
+      ) {
+        return false;
+      }
+      const inlineStyle = (cur as HTMLElement).style;
+      if (
+        inlineStyle &&
+        (inlineStyle.display === 'none' ||
+          inlineStyle.visibility === 'hidden' ||
+          inlineStyle.opacity === '0')
+      ) {
+        return false;
+      }
+      const computed = doc.defaultView?.getComputedStyle?.(cur);
+      if (
+        computed &&
+        (computed.display === 'none' ||
+          computed.visibility === 'hidden' ||
+          computed.opacity === '0')
+      ) {
+        return false;
+      }
+    }
+    if (!isJsdom && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+      return false;
+    }
+    return true;
+  };
+
+  const isActiveStopControl = (el: Element): boolean => {
+    if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+      return false;
+    }
+    return isVisibleNotHidden(el);
+  };
+
+  const stopSelectors = [
+    'button[aria-label*="Stop response" i]',
+    'button[aria-label*="Stop generating" i]',
     'button[aria-label*="Cancel response" i]',
-    '[data-is-streaming="true"]',
-    'model-response[aria-busy="true"]',
-    '.response-container [aria-busy="true"]',
+    '[data-test-id="stop-button"]',
+    'button.send-button.stop',
+    'button.stop-button',
   ];
-  for (const sel of streamingControls) {
-    if (doc.querySelector(sel)) {
+  for (const sel of stopSelectors) {
+    const matches = Array.from(doc.querySelectorAll(sel)).filter(isActiveStopControl);
+    if (matches.length > 0) {
       return {
         kind: 'streaming',
-        reason: 'Gemini is still generating a response. Wait until generation completes before capturing.',
+        reason:
+          'Gemini is still generating a response. Wait until generation completes before capturing.',
+      };
+    }
+  }
+
+  const busyMatches = Array.from(
+    doc.querySelectorAll('[data-is-streaming="true"], model-response[aria-busy="true"]'),
+  ).filter(isVisibleNotHidden);
+  if (busyMatches.length > 0) {
+    // Only refuse if the busy node does not already contain a rendered copy/feedback toolbar.
+    const activelyStreaming = busyMatches.some(
+      (node) => !node.querySelector('button[aria-label*="Copy" i], button[aria-label*="Good response" i]'),
+    );
+    if (activelyStreaming) {
+      return {
+        kind: 'streaming',
+        reason:
+          'Gemini is still generating a response. Wait until generation completes before capturing.',
       };
     }
   }
@@ -97,6 +164,14 @@ export function extractGeminiFromDocument(
       }
     }
 
+    // Preserve block breaks nicely when reading detached cloned elements.
+    for (const br of Array.from(cloned.querySelectorAll('br'))) {
+      br.replaceWith('\n');
+    }
+    for (const block of Array.from(cloned.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre'))) {
+      block.append('\n');
+    }
+
     const attachmentChips = Array.from(
       root.querySelectorAll('[data-test-id="attachment-chip"], [data-attachment-name], .file-chip'),
     )
@@ -104,7 +179,7 @@ export function extractGeminiFromDocument(
       .filter((label) => label.length > 0)
       .map((label) => `[Attachment: ${label}]`);
 
-    const body = clean((cloned as HTMLElement).innerText ?? cloned.textContent ?? '');
+    const body = clean(cloned.textContent ?? '');
     if (attachmentChips.length > 0 && body) {
       return `${attachmentChips.join('\n')}\n${body}`;
     }
@@ -114,12 +189,11 @@ export function extractGeminiFromDocument(
   const messages: GeminiExtractedMessage[] = [];
   let strategy: 'turn_components' | 'message_roles' = 'turn_components';
 
-  const turnContainers = Array.from(
-    doc.querySelectorAll('main .conversation-container, main user-query, main model-response'),
-  );
+  // Search across main/chat-window/body because modern Gemini renders <infinite-scroller> without <main>.
+  const directNodes = Array.from(
+    doc.querySelectorAll('user-query, model-response'),
+  ).filter(isVisibleNotHidden);
 
-  // If custom Gemini elements (`user-query` / `model-response`) are present directly in DOM order:
-  const directNodes = Array.from(doc.querySelectorAll('main user-query, main model-response'));
   if (directNodes.length > 0) {
     for (const node of directNodes) {
       const tag = node.tagName.toLowerCase();
@@ -127,6 +201,8 @@ export function extractGeminiFromDocument(
       const text = extractCleanTurnText(node, [
         '.query-text',
         '.user-query-bubble-with-background',
+        '.query-content',
+        '.markdown-main-panel',
         '.markdown',
         'message-content',
         '.model-response-text',
@@ -135,29 +211,11 @@ export function extractGeminiFromDocument(
         messages.push({ order: messages.length, role, text });
       }
     }
-  } else if (turnContainers.length > 0) {
-    strategy = 'message_roles';
-    const roleNodes = Array.from(
-      doc.querySelectorAll('main [data-message-author-role], main [data-turn-role]'),
-    );
-    for (const node of roleNodes) {
-      const rawRole = (
-        node.getAttribute('data-message-author-role') ??
-        node.getAttribute('data-turn-role') ??
-        ''
-      ).toLowerCase();
-      const role: GeminiExtractedRole =
-        rawRole === 'user' ? 'user' : rawRole === 'model' || rawRole === 'assistant' ? 'assistant' : 'unknown';
-      const text = extractCleanTurnText(node, ['.markdown', '.message-content', '.query-text']);
-      if (text) {
-        messages.push({ order: messages.length, role, text });
-      }
-    }
   } else {
     strategy = 'message_roles';
     const roleNodes = Array.from(
-      doc.querySelectorAll('main [data-message-author-role], main [data-turn-role]'),
-    );
+      doc.querySelectorAll('[data-message-author-role], [data-turn-role]'),
+    ).filter(isVisibleNotHidden);
     for (const node of roleNodes) {
       const rawRole = (
         node.getAttribute('data-message-author-role') ??
@@ -166,7 +224,12 @@ export function extractGeminiFromDocument(
       ).toLowerCase();
       const role: GeminiExtractedRole =
         rawRole === 'user' ? 'user' : rawRole === 'model' || rawRole === 'assistant' ? 'assistant' : 'unknown';
-      const text = extractCleanTurnText(node, ['.markdown', '.message-content', '.query-text']);
+      const text = extractCleanTurnText(node, [
+        '.markdown-main-panel',
+        '.markdown',
+        '.message-content',
+        '.query-text',
+      ]);
       if (text) {
         messages.push({ order: messages.length, role, text });
       }
@@ -176,12 +239,17 @@ export function extractGeminiFromDocument(
   if (messages.length === 0) {
     return {
       kind: 'no_conversation',
-      reason: 'No Gemini conversation messages found on this page. Open a conversation or use Paste Transcript.',
+      reason:
+        'No Gemini conversation messages found on this page. Open a conversation or use Paste transcript.',
     };
   }
 
   const partialReasons: string[] = [];
-  if (doc.querySelector('[data-partial-history="true"], .load-more-history, button[aria-label*="Load earlier" i]')) {
+  if (
+    doc.querySelector(
+      '[data-partial-history="true"], .load-more-history, button[aria-label*="Load earlier" i]',
+    )
+  ) {
     partialReasons.push('Earlier Gemini turns appear collapsed or unloaded.');
   }
 
@@ -190,8 +258,11 @@ export function extractGeminiFromDocument(
 
   const titleNode =
     doc.querySelector('[data-test-id="conversation-title"], .conversation-title') ??
-    doc.querySelector('main h1');
-  const rawTitle = clean(titleNode?.textContent ?? '') || clean(doc.title).replace(/\s*-\s*Gemini$/i, '') || 'Gemini Conversation';
+    doc.querySelector('main h1, h1');
+  const rawTitle =
+    clean(titleNode?.textContent ?? '') ||
+    clean(doc.title).replace(/\s*-\s*Gemini$/i, '') ||
+    'Gemini Conversation';
 
   return {
     kind: 'extracted',
