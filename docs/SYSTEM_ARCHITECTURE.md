@@ -83,5 +83,11 @@ Legend and provenance are defined in `00_OVERVIEW_AND_REGISTERS.md`. This docume
 
 - **Untrusted inputs:** Future page DOM text, captured messages, captured URLs, and imported backup JSON before validation.
 - **Trusted boundary:** Extension UI actions and validated domain/repository records.
-- **Current protections:** Zero host permissions (`permissions: []`), zero network calls, strict JSON backup validation before preview/confirm, plain-text `<pre>` rendering of messages, explicit user confirmation for destructive delete and restore.
+- **Current protections:** Zero host permissions (`permissions: []` in M1–M2; `activeTab` + `scripting` in M3), zero network calls, strict JSON backup validation before preview/confirm, plain-text `<pre>` rendering of messages, explicit user confirmation for destructive delete and restore.
 - **Future M3–M5 protections required:** `sender` + schema validation on any cross-context message (M3), prompt-injection quoting/fencing and delimiter neutralization in context packages (M5), and approved-only + explicit warnings in IDE Markdown export (M5).
+
+## 8. Future IDE & Agent Integration Architecture (M5 + Post-v0.1 M7)
+
+Direct integration with coding environments (**Google Antigravity**, **Claude Code**, **OpenAI Codex**, and generic **MCP-compatible clients**) is an accepted (`CONFIRMED`) future capability split across two stages (full specification in `docs/IDE_AND_AGENT_INTEGRATION.md`), while **MCP remains strictly optional** and Markdown export remains a fully functional fallback:
+- **Stage 1 (`v0.1` `M5` — Zero-daemon, permanent fallback):** Downloadable/copyable Markdown context packages (`project-context.md`) with approved decisions, selected open questions, provenance, and injection/snapshot warnings.
+- **Stage 2 (Post-`v0.1` `M7` — Optional Live Bridge + `stdio` MCP):** Local Companion Bridge (SQLite WAL) synced via authenticated Native Messaging or hardened `127.0.0.1` loopback HTTP, exposing a standards-compliant `stdio` MCP server (`devbridge-mcp`) with **strict per-project isolation**, **separate read-only retrieval and `proposed`-only write capabilities**, and **human approval required for every decision change** (no automatic approval, deletion, or overwriting).

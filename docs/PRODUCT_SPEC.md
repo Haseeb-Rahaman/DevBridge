@@ -16,8 +16,8 @@ DevBridge is a local-first, open-source, privacy-focused browser extension (Mani
 
 ## 3. Product vision
 
-- **v0.1 (CONFIRMED scope per `REQUIREMENTS.md`):** Extension-only (Manifest V3), local IndexedDB storage, project/brief management (M1, done), conversation library + deduplication + JSON backup/restore (M2, done), manual ChatGPT capture with preview/confirmation (M3), user-curated decision & open-question ledger (M4), reviewable context package + copy + one tested composer-only insert adapter + downloadable Markdown IDE export (M5), and hardening/docs (M6).
-- **Post-v0.1 (PROPOSED / evidence-gated):** Local daemon + SQLite + MCP server, opt-in auto-capture, optional local extraction/embeddings, additional read adapters (e.g. Claude read), optional encryption. All explicitly excluded from v0.1.
+- **v0.1 (CONFIRMED scope per `REQUIREMENTS.md`):** Extension-only (Manifest V3), local IndexedDB storage, project/brief management (M1, done), conversation library + deduplication + JSON backup/restore (M2, done), manual ChatGPT capture + Paste Transcript fallback with preview/confirmation (M3, implemented pending live authenticated DOM verification), user-curated decision & open-question ledger (M4), reviewable context package + copy + one tested composer-only insert adapter + downloadable Markdown IDE packages (M5), and hardening/docs (M6).
+- **Phase 2 / Post-v0.1 M7 (First-class roadmap capability, `docs/IDE_AND_AGENT_INTEGRATION.md`):** Direct live integration with AI coding environments (**Google Antigravity**, **Claude Code**, **OpenAI Codex**, and MCP-compatible clients) via a local Companion Bridge (SQLite WAL) and `stdio` MCP server (`devbridge-mcp`) allowing agents to read approved context and submit `proposed`-only decisions/updates for human review. Additional opt-in features (auto-capture, optional local extraction/encryption, additional read adapters) remain evidence-gated post-v0.1.
 - **Never:** Autonomous cross-agent orchestration or silent sending without explicit user confirmation.
 
 ## 4. Target users and personas

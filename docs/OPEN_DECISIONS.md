@@ -27,10 +27,8 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 - **Status:** `OPEN` (Vite currently implemented).
 
 ## OD-05 Semantics of "mark" and approval (M4)
-- **Why:** `REQUIREMENTS.md` §2 specifies states `proposed | approved | rejected | superseded` and that approval requires an explicit user action + timestamp, and AI proposals remain `proposed`. Claude R2 suggested a single "Mark as decision" click immediately approves.
-- **Options:** (a) Creating a mark from an AI message defaults to `proposed`, requiring a separate explicit `Approve` click; (b) two explicit actions (`Save as proposed` vs `Approve decision`) available on mark creation; (c) single-click approval for user-authored messages only.
-- **Rec [REC]:** (a) or (b) so AI suggestions never silently enter `approved` status.
-- **Status:** `OPEN` (blocks M4).
+- **Why:** `REQUIREMENTS.md` §2 specifies states `proposed | approved | rejected | superseded` and that approval requires an explicit user action + timestamp, and AI proposals remain `proposed`.
+- **Status:** **Resolved by owner for M4 (Option a).** All `decision_candidate` marks start in `proposed` status (`src/domain/mark.ts`) and require an explicit user **Approve** action in the Decision Ledger UI recording `approvedAt`.
 
 ## OD-06 Antigravity Markdown export path and name (M5)
 - **Why:** `REQUIREMENTS.md` §2 warns not to assume Antigravity discovers a particular filename/path or size limit until verified in a fresh session (`VT-05`). Candidate paths from R3: `.agents/rules/*.md`, `GEMINI.md`, `AGENTS.md`.
@@ -44,9 +42,14 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 - **Rec [REC]:** Evaluate `navigator.storage.persist()` and backup reminder in M6 (`VT-08`); avoid adding `unlimitedStorage` unless needed.
 - **Status:** `OPEN`.
 
-## OD-08 When to introduce daemon / SQLite / MCP (post-v0.1)
-- **Why:** Explicitly excluded from v0.1 (`REQUIREMENTS.md` §6).
-- **Status:** **Deferred post-v0.1** (revisit only with owner approval after v0.1 validation).
+## OD-08 Post-v0.1 Local Companion Bridge, SQLite mirror & MCP interface (`M7`)
+- **Why:** Daemon, SQLite, and MCP are excluded from v0.1 (`REQUIREMENTS.md` §6), while direct IDE/agent integration (Google Antigravity, Claude Code / Desktop, OpenAI Codex, other MCP clients) is a first-class post-v0.1 roadmap capability (`M7`, `docs/IDE_AND_AGENT_INTEGRATION.md`).
+- **Options (post-v0.1 M7):**
+  - **Bridge transport:** (a) Browser Native Messaging host (no open TCP port, OS-enforced `allowed_origins` bound to extension ID, requires 1 MB message chunking + per-browser host registration); vs (b) Hardened `127.0.0.1` local HTTP server (loopback-only, startup bearer token, strict `Origin` allowlist returning `403` to stop DNS rebinding, `Host` header check).
+  - **Project isolation:** Strict per-project isolation enforced (`--project <project-id>` binding + explicit per-project opt-in; no cross-project access).
+  - **MCP interface (`devbridge-mcp`):** Optional local `stdio` MCP server (with `M5` Markdown export retained as a full fallback) separating read-only retrieval from `proposed`-only write tools (human approval required for all decision changes; never auto-approve, overwrite, or delete).
+- **Rec [REC]:** Keep v0.1 browser-extension-only (`M1–M6`, using M5 static Markdown packages as Stage 1); adopt local `stdio` MCP (`devbridge-mcp`) + SQLite WAL mirror in post-v0.1 `M7` after v0.1 validation, deciding Native Messaging vs hardened `127.0.0.1` HTTP with owner sign-off.
+- **Status:** `OPEN` (**Deferred post-v0.1 `M7`**; revisit only with owner approval after v0.1 validation).
 
 ## OD-09 Audit trail (`markEvents`) and delivery log (`context_deliveries`)
 - **Why:** Historical R1 included append-only event & delivery logs; R2 dropped them.
@@ -89,9 +92,7 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 
 ## OD-17 Message pinning (`pin`) vs `Decision candidate` / `Open question`
 - **Why:** Claude R2/R3 included message pinning (`pinned` flag / `pin` kind). `REQUIREMENTS.md` §2 specifies `Decision candidate` and `Open question` marks plus selecting source excerpts for context packages.
-- **Options:** (a) Keep M4 strictly to `Decision candidate` and `Open question` (plus excerpt selection in M5); (b) also add a `pin` mark kind.
-- **Rec [REC]:** (a) to keep M4 focused.
-- **Status:** `OPEN` (blocks M4 scope).
+- **Status:** **Resolved by owner for M4 (Option a).** M4 supports only `decision_candidate` and `open_question` marks; source excerpt selection is deferred to M5.
 
 ## OD-18 Platform terms verification (`VT-01`)
 - **Why:** OpenAI, Google, and Anthropic terms for user-triggered DOM extraction/insertion have not been read.
@@ -114,9 +115,8 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 - **Status:** **Resolved by owner for M3.** Popup (`action.default_popup`), `"permissions": ["activeTab", "scripting"]`, zero permanent `host_permissions`, no service worker or `sidePanel`, and `DB_VERSION = 2` retained.
 
 ## OD-22 M4 `Mark` schema and evidence anchoring (`DB_VERSION = 3`)
-- **Why:** `REQUIREMENTS.md` §2 defines marks (`Decision candidate`, `Open question`), states (`proposed | approved | rejected | superseded`), `approvedAt`, optional `userNote`, and supersession (`supersededBy`). Because M2 `Message` rows are immutable, `messageId` remains stable, and `[REC]` adding `textSnapshot` + `contentHash` + `captureId` + `conversationId` provides extra integrity protection across future migrations/exports.
-- **Question:** Approve exact `Mark` schema fields (including whether to store `textSnapshot` + `contentHash` alongside `messageId`) before M4 starts.
-- **Status:** `OPEN` (**Blocks M4**).
+- **Why:** Anchoring `Mark` records with copied evidence (`textSnapshot`, `contentHash`, `captureId`, `conversationId`, `messageId`) preserves provenance across re-captures, exports, and migrations.
+- **Status:** **Resolved by owner for M4 (Option b).** Implemented `DB_VERSION = 3` (`marks` object store in `src/storage/db.ts`, `IndexedDBMarkRepository` in `src/storage/markRepository.ts`, atomic cascade delete on project/conversation removal, and v2-compatible JSON backup export/restore).
 
 ## OD-23 Scope of Claude-proposed extras (`SRCH-01` keyword search, `PRJ-01` archive)
 - **Why:** Claude's docs included global keyword search (`SRCH-01..03`) and project archiving (`archivedAt`) in v0.1, whereas `REQUIREMENTS.md` and M1–M2 use project/conversation browsing and hard cascade delete without keyword search.
