@@ -335,10 +335,10 @@ describe('App project management workflow', () => {
     );
 
     expect(await screen.findByText('No projects yet')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Capture / Import' }));
+    await user.click(screen.getByRole('button', { name: 'Save chat' }));
 
     // Streaming refusal saves nothing.
-    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
+    await user.click(screen.getByRole('button', { name: 'Capture current AI chat' }));
     expect(
       await screen.findByText('ChatGPT is still generating a response.'),
     ).toBeInTheDocument();
@@ -346,7 +346,7 @@ describe('App project management workflow', () => {
 
     // Partial capture shows warning, creates a new project inline, and saves on explicit confirmation.
     mode = 'partial';
-    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
+    await user.click(screen.getByRole('button', { name: 'Capture current AI chat' }));
 
     expect(await screen.findByText('Partial capture')).toBeInTheDocument();
     expect(screen.getByText('Earlier turns appear unloaded.')).toBeInTheDocument();
@@ -359,7 +359,7 @@ describe('App project management workflow', () => {
 
     // Repeat capture into the created project yields 0 duplicates.
     await user.click(screen.getByRole('button', { name: 'Capture another' }));
-    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
+    await user.click(screen.getByRole('button', { name: 'Capture current AI chat' }));
     await user.click(await screen.findByRole('button', { name: 'Confirm & save to project' }));
 
     expect(
@@ -387,7 +387,7 @@ describe('App project management workflow', () => {
     );
 
     await screen.findByRole('heading', { name: 'Paste Target' });
-    await user.click(screen.getByRole('button', { name: 'Capture / Import' }));
+    await user.click(screen.getByRole('button', { name: 'Save chat' }));
     await user.click(screen.getByRole('tab', { name: 'Paste transcript' }));
 
     await user.click(screen.getByRole('button', { name: 'Preview transcript' }));

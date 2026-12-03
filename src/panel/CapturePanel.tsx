@@ -418,7 +418,7 @@ export function CapturePanel({
                 setPasteError(null);
               }}
             >
-              Capture AI tab
+              Current AI tab
             </button>
             <button
               type="button"
@@ -437,8 +437,8 @@ export function CapturePanel({
           {mode === 'tab' ? (
             <div className="capture-tab-pane">
               <p className="field-hint">
-                Reads the currently active AI chat tab (ChatGPT, Gemini, or Claude) only when you
-                click below. Never captures automatically, intercepts network traffic, or clicks Send.
+                Works on ChatGPT, Gemini, and Claude. Reads what is visible in this tab only when
+                you click below.
               </p>
 
               {tabFeedback && (
@@ -452,7 +452,7 @@ export function CapturePanel({
                       setTabFeedback(null);
                     }}
                   >
-                    Use Paste transcript
+                    Paste instead
                   </button>
                 </div>
               )}
@@ -464,9 +464,7 @@ export function CapturePanel({
                   disabled={isInspecting}
                   onClick={() => void handleInspectActiveTab()}
                 >
-                  {isInspecting
-                    ? 'Inspecting tab...'
-                    : 'Inspect active AI tab (ChatGPT / Gemini / Claude)'}
+                  {isInspecting ? 'Reading chat...' : 'Capture current AI chat'}
                 </button>
               </div>
             </div>

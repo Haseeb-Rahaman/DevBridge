@@ -423,8 +423,12 @@ export function ContextPackagePanel({
                 </div>
               </div>
 
-              <div className="continuity-filter-box">
-                <div className="filter-group">
+              <details className="advanced-drawer">
+                <summary>
+                  <strong>More options (filter by AI, date, conversation, or excerpt)</strong>
+                </summary>
+                <div className="continuity-filter-box">
+                  <div className="filter-group">
                   <span className="filter-label">Platforms:</span>
                   <div className="chip-row">
                     {SUPPORTED_PLATFORMS.map((plat) => (
@@ -619,6 +623,7 @@ export function ContextPackagePanel({
                   </details>
                 )}
               </div>
+              </details>
 
               <div className="package-stats-bar" role="status">
                 <span>{generatedPackage.includedMessageCount} chronological msg(s)</span>

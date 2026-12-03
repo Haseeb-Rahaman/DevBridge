@@ -13,9 +13,9 @@
 
 body {
   margin: 0;
-  min-width: 380px;
-  min-height: 460px;
-  background-color: #f4f6f9;
+  min-width: 540px;
+  min-height: 520px;
+  background-color: #faf7ef;
 }
 
 .sr-only {
@@ -1233,4 +1233,24 @@ select:focus-visible {
   padding: 1px 8px;
   font-size: 11px;
   font-weight: 700;
+}
+
+.app-header .btn {
+  white-space: nowrap;
+}
+
+.advanced-drawer {
+  border: 2px solid #0f172a;
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: #f8fafc;
+}
+
+.advanced-drawer summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.advanced-drawer[open] summary {
+  margin-bottom: 8px;
 }

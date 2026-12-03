@@ -326,11 +326,13 @@ export function BackupRestorePanel({
         )}
       </div>
 
-      <div className="backup-block">
-        <h3>Local Companion Bridge (Optional MCP sync)</h3>
+      <details className="backup-block advanced-drawer">
+        <summary>
+          <strong>Developer options: Local Companion &amp; IDE MCP Sync (Optional)</strong>
+        </summary>
         <p className="field-hint">
-          Optional connection for Antigravity, Codex, Claude Code, and MCP clients. Extension stays
-          100% functional without running the companion (use JSON backup + Markdown export).
+          Optional bridge for Antigravity, Codex, Claude Code, and MCP clients. DevBridge works
+          100% standalone using JSON backup and Markdown download.
         </p>
         <div className="continuity-controls-grid">
           <div className="field">
@@ -370,7 +372,7 @@ export function BackupRestorePanel({
             {bridgeStatus}
           </p>
         )}
-      </div>
+      </details>
     </section>
   );
 }

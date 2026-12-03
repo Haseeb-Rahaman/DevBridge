@@ -68,4 +68,56 @@ describe('unified multi-platform activeTab bridge', () => {
     const success = await insertIntoActivePlatformComposer('Hello Claude!', 'claude', bridge);
     expect(success.ok).toBe(true);
   });
+
+  it('probes window.location.href inside active tab when Chrome MV3 activeTab omits tab.url', async () => {
+    let probeCallCount = 0;
+    const bridgeWithOmittedUrl: PlatformScriptingBridge = {
+      // Simulate Chrome tabs.query returning { id } with url: undefined
+      queryActiveTab: async () => ({ id: 42 }),
+      executeScript: async (_tabId, func, args) => {
+        probeCallCount += 1;
+        if (probeCallCount === 1 && (!args || args.length === 0) && func.length === 0) {
+          return 'https://chatgpt.com/c/live-session-42' as never;
+        }
+        return {
+          kind: 'extracted',
+          platform: 'chatgpt',
+          extractorVersion: 'm3-multi-1',
+          strategy: 'turn_shell',
+          title: 'AWS Credit Redemption',
+          sourceUrl: 'https://chatgpt.com/c/live-session-42',
+          status: 'complete',
+          extractedAt: '2026-12-04T00:00:00.000Z',
+          messages: [{ order: 0, role: 'assistant', text: 'Click Redeem credit.' }],
+        } as never;
+      },
+    };
+
+    const captured = await captureActivePlatformTab(bridgeWithOmittedUrl);
+    expect(captured.kind).toBe('extracted');
+    if (captured.kind === 'extracted') {
+      expect(captured.platform).toBe('chatgpt');
+      expect(captured.title).toBe('AWS Credit Redemption');
+    }
+
+    // Same for composer insertion when tab.url is omitted
+    let insertProbeCount = 0;
+    const insertBridge: PlatformScriptingBridge = {
+      queryActiveTab: async () => ({ id: 42 }),
+      executeScript: async () => {
+        insertProbeCount += 1;
+        if (insertProbeCount === 1) {
+          return 'https://gemini.google.com/app/g42' as never;
+        }
+        return {
+          ok: true,
+          platform: 'gemini',
+          insertedChars: 12,
+          selectorUsed: 'rich-textarea [contenteditable="true"]',
+        } as never;
+      },
+    };
+    const inserted = await insertIntoActivePlatformComposer('Hello Gemini', 'gemini', insertBridge);
+    expect(inserted.ok).toBe(true);
+  });
 });

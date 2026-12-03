@@ -341,7 +341,7 @@ export function extractChatGptFromDocument(
     const mainRoot = doc.querySelector('main, [role="main"]');
     if (mainRoot) {
       const speakerHeadings = Array.from(
-        mainRoot.querySelectorAll('h4, [data-conversation-role]'),
+        mainRoot.querySelectorAll('h4, h5, h6, [data-conversation-role]'),
       ).filter((el) => {
         if (!isVisibleAndConversational(el)) return false;
         if (el.hasAttribute('data-conversation-role')) return true;

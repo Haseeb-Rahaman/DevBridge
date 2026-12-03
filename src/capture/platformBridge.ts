@@ -164,6 +164,39 @@ export function validateUnifiedExtractionPayload(
   } as UnifiedExtractionResult;
 }
 
+async function resolveActiveTabUrl(
+  tab: ActiveTabInfo,
+  bridge: PlatformScriptingBridge,
+): Promise<{ url?: string; blockedReason?: string }> {
+  const directUrl =
+    tab.url || (tab as { pendingUrl?: string }).pendingUrl;
+  if (directUrl && directUrl.trim()) {
+    return { url: directUrl };
+  }
+
+  if (typeof tab.id !== 'number') {
+    return { blockedReason: 'No active browser tab found.' };
+  }
+
+  // MV3 activeTab without "tabs" permission frequently omits tab.url in chrome.tabs.query;
+  // probing window.location.href inside the active tab works under activeTab + scripting.
+  try {
+    const probed = await bridge.executeScript(tab.id, () => window.location.href);
+    if (typeof probed === 'string' && probed.trim()) {
+      return { url: probed };
+    }
+    return {
+      blockedReason:
+        'Could not read the active tab address. Switch to a ChatGPT, Gemini, or Claude tab or paste the chat text.',
+    };
+  } catch {
+    return {
+      blockedReason:
+        'Chrome restricts reading this page (such as settings or empty tabs). Open a ChatGPT, Gemini, or Claude tab and try again.',
+    };
+  }
+}
+
 export async function captureActivePlatformTab(
   bridge: PlatformScriptingBridge = createDefaultPlatformBridge(),
 ): Promise<UnifiedCaptureTabResult> {
@@ -181,12 +214,28 @@ export async function captureActivePlatformTab(
     return { kind: 'error', reason: 'No active browser tab found.' };
   }
 
-  const platform = detectPlatformFromUrl(tab.url);
-  if (!platform) {
+  const resolved = await resolveActiveTabUrl(tab, bridge);
+  if (!resolved.url) {
     return {
       kind: 'unsupported',
       reason:
-        'Active tab is not a supported AI chat page (ChatGPT, Gemini, or Claude). Switch tabs or use Paste Transcript.',
+        resolved.blockedReason ??
+        'Open a ChatGPT, Gemini, or Claude tab or paste the conversation text.',
+    };
+  }
+
+  const platform = detectPlatformFromUrl(resolved.url);
+  if (!platform) {
+    let hostLabel = 'this page';
+    try {
+      const u = new URL(resolved.url);
+      hostLabel = u.hostname || u.protocol;
+    } catch {
+      // Keep generic label.
+    }
+    return {
+      kind: 'unsupported',
+      reason: `Current tab (${hostLabel}) is not ChatGPT, Gemini, or Claude. Open an AI chat tab or switch to Paste text.`,
     };
   }
 
@@ -204,7 +253,7 @@ export async function captureActivePlatformTab(
       reason:
         error instanceof Error
           ? error.message
-          : 'Failed to inspect active tab. Reload the conversation or use Paste Transcript.',
+          : 'Failed to read this AI chat tab. Reload the tab or switch to Paste text.',
     };
   }
 }
@@ -244,13 +293,25 @@ export async function insertIntoActivePlatformComposer(
     };
   }
 
-  const detected = detectPlatformFromUrl(tab.url);
+  const resolved = await resolveActiveTabUrl(tab, bridge);
+  if (!resolved.url) {
+    return {
+      ok: false,
+      platform: expectedPlatform ?? 'unknown',
+      code: 'unsupported',
+      reason:
+        resolved.blockedReason ??
+        'Open ChatGPT, Gemini, or Claude first, or use Copy instead.',
+    };
+  }
+
+  const detected = detectPlatformFromUrl(resolved.url);
   if (!detected) {
     return {
       ok: false,
       platform: expectedPlatform ?? 'unknown',
       code: 'unsupported',
-      reason: 'Active tab is not ChatGPT, Gemini, or Claude. Use Copy package instead.',
+      reason: 'Open a ChatGPT, Gemini, or Claude tab to insert directly, or click Copy.',
     };
   }
 

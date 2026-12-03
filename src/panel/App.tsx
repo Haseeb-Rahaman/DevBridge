@@ -272,13 +272,13 @@ export function App({
       <header className="app-header">
         <div>
           <h1>DevBridge</h1>
-          <p className="subtitle">Local-only context bridge (IndexedDB • unencrypted)</p>
+          <p className="subtitle">Save &amp; continue AI chats across ChatGPT, Gemini &amp; Claude</p>
         </div>
         {!isLoading && !loadError && (
           <div className="header-actions">
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-primary"
               disabled={isBusy}
               onClick={() => {
                 setActionError(null);
@@ -287,7 +287,7 @@ export function App({
                 setShowCapturePanel((prev) => !prev);
               }}
             >
-              {showCapturePanel ? 'Projects' : 'Capture / Import'}
+              {showCapturePanel ? 'Projects' : 'Save chat'}
             </button>
             <button
               type="button"
@@ -309,11 +309,11 @@ export function App({
               onClick={handleOpenFullTab}
               title="Open DevBridge in a full browser tab"
             >
-              Expand tab
+              Full view
             </button>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-secondary"
               disabled={isBusy}
               onClick={() => {
                 setActionError(null);
