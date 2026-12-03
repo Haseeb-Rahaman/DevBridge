@@ -603,4 +603,115 @@ describe('App project management workflow', () => {
       );
     });
   });
+
+  it('supports 2-click Quick Sync workflow across ChatGPT and Gemini without losing history', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('quick_sync');
+    const { projectRepo, convRepo, markRepo, backupRepo } = makeRepos(dbName);
+
+    await projectRepo.createProject({
+      name: 'IoT Plant Monitor',
+      brief: 'ESP32 soil sensor project.',
+    });
+
+    let captureTurn = 0;
+    const insertedPrompts: Array<{ text: string; target?: string }> = [];
+    let failInsertOnce = true;
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        markRepository={markRepo}
+        backupRepository={backupRepo}
+        onCaptureTab={async () => {
+          captureTurn += 1;
+          if (captureTurn === 1) {
+            return {
+              kind: 'extracted' as const,
+              platform: 'chatgpt' as const,
+              extractorVersion: 'm3-multi-1' as const,
+              strategy: 'turn_shell' as const,
+              title: 'IoT Brainstorm',
+              sourceUrl: 'https://chatgpt.com/c/iot-1',
+              externalId: 'iot-1',
+              status: 'complete' as const,
+              extractedAt: '2026-10-12T10:05:00.000Z',
+              messages: [
+                { order: 0, role: 'user' as const, text: 'Give me IoT project ideas.' },
+                { order: 1, role: 'assistant' as const, text: 'Idea 2: ESP32 Smart Plant Monitor.' },
+              ],
+            };
+          }
+          return {
+            kind: 'extracted' as const,
+            platform: 'gemini' as const,
+            extractorVersion: 'm5-gemini-1' as const,
+            strategy: 'turn_components' as const,
+            title: 'IoT BOM Check',
+            sourceUrl: 'https://gemini.google.com/app/iot-2',
+            externalId: 'iot-2',
+            status: 'complete' as const,
+            extractedAt: '2026-10-12T10:10:00.000Z',
+            messages: [
+              {
+                order: 0,
+                role: 'assistant' as const,
+                text: 'Use capacitive soil sensor v2.0 + 18650 battery.',
+              },
+            ],
+          };
+        }}
+        onInsertComposer={async (text, target) => {
+          if (failInsertOnce) {
+            failInsertOnce = false;
+            return {
+              ok: false as const,
+              platform: 'gemini' as const,
+              code: 'composer_missing' as const,
+              reason: 'Gemini composer was not found on active tab.',
+            };
+          }
+          insertedPrompts.push({ text, target });
+          return {
+            ok: true as const,
+            platform: 'gemini' as const,
+            insertedChars: text.length,
+            selectorUsed: 'div.ql-editor[contenteditable="true"]',
+          };
+        }}
+      />,
+    );
+
+    // Quick Sync bar appears immediately when project is selected.
+    expect(await screen.findByRole('region', { name: 'Quick Sync' })).toBeInTheDocument();
+
+    // 1. Save open ChatGPT tab via 2 clicks (Save open AI chat -> Confirm save).
+    await user.click(screen.getByRole('button', { name: '1. Save open AI chat' }));
+    const confirmBtn = await screen.findByRole('button', { name: 'Confirm save to IoT Plant Monitor' });
+    await user.click(confirmBtn);
+
+    // Conversation library refreshes immediately with the captured ChatGPT chat.
+    expect(await screen.findByText('IoT Brainstorm')).toBeInTheDocument();
+
+    // 2. Load context into Gemini -> shows copy fallback if composer not ready.
+    await user.click(screen.getByRole('button', { name: '2. Load context into open AI' }));
+    expect(
+      await screen.findByText(/Gemini composer was not found on active tab/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy context instead' })).toBeInTheDocument();
+
+    // Retry insert once Gemini composer is focused -> succeeds with full ChatGPT history (never auto-sent).
+    await user.click(screen.getByRole('button', { name: '2. Load context into open AI' }));
+    expect(await screen.findByText(/Loaded 2 message\(s\)/i)).toBeInTheDocument();
+    expect(insertedPrompts).toHaveLength(1);
+    expect(insertedPrompts[0].text).toContain('Idea 2: ESP32 Smart Plant Monitor.');
+
+    // Save Gemini follow-up too, verifying second capture also appears immediately.
+    await user.click(screen.getByRole('button', { name: '1. Save open AI chat' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm save to IoT Plant Monitor' }),
+    );
+    expect(await screen.findByText('IoT BOM Check')).toBeInTheDocument();
+  });
 });

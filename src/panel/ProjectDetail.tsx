@@ -21,6 +21,7 @@ interface ProjectDetailProps {
   isBusy: boolean;
   conversationRepository: ConversationRepository;
   markRepository: MarkRepository;
+  externalRefreshTrigger?: number;
   onInsertComposer?: InsertComposerFn;
   onLibraryChanged?: () => void;
   onRename: (projectId: string, newName: string) => Promise<boolean>;
@@ -35,6 +36,7 @@ export function ProjectDetail({
   isBusy,
   conversationRepository,
   markRepository,
+  externalRefreshTrigger = 0,
   onLibraryChanged,
   onRename,
   onSaveBrief,
@@ -351,7 +353,7 @@ export function ProjectDetail({
         project={project}
         conversationRepository={conversationRepository}
         markRepository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger}
+        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
         onInsertComposer={onInsertComposer}
       />
 
@@ -359,7 +361,7 @@ export function ProjectDetail({
         key={`ledger-${project.id}`}
         projectId={project.id}
         repository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger}
+        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
         onLedgerChanged={() => {
           setLedgerRefreshTrigger((n) => n + 1);
           onLibraryChanged?.();
@@ -371,7 +373,7 @@ export function ProjectDetail({
         projectId={project.id}
         repository={conversationRepository}
         markRepository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger}
+        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
         onLibraryChanged={() => {
           setLedgerRefreshTrigger((n) => n + 1);
           onLibraryChanged?.();

@@ -26,6 +26,7 @@ import {
 } from '../formatters/contextMarkdown';
 import { ConversationRepository } from '../storage/conversationRepository';
 import { MarkRepository } from '../storage/markRepository';
+import { copyTextToClipboard } from './clipboard';
 
 export type InsertComposerFn = (
   textToInsert: string,
@@ -53,32 +54,6 @@ const IDE_TARGET_LABELS: Record<IdeTargetClient, string> = {
   codex: 'OpenAI Codex (AGENTS.md reference)',
   generic_markdown: 'Standalone Markdown (.md fallback)',
 };
-
-async function copyTextSafely(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback.
-    }
-  }
-
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', 'true');
-    area.style.position = 'fixed';
-    area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    const ok = typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export function ContextPackagePanel({
   project,
@@ -269,7 +244,7 @@ export function ContextPackagePanel({
   async function handleCopy(textToCopy: string = activeText, label: string = 'Context package') {
     setActionError(null);
     setActionNotice(null);
-    const ok = await copyTextSafely(textToCopy);
+    const ok = await copyTextToClipboard(textToCopy);
     if (ok) {
       setActionNotice(`${label} copied to clipboard (${textToCopy.length.toLocaleString()} chars).`);
     } else {

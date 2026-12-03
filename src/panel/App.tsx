@@ -21,6 +21,7 @@ import { CapturePanel, CaptureTabFn } from './CapturePanel';
 import { InsertComposerFn } from './ContextPackagePanel';
 import { CreateProjectForm } from './CreateProjectForm';
 import { ProjectDetail } from './ProjectDetail';
+import { QuickSyncBar } from './QuickSyncBar';
 import './App.css';
 
 interface AppProps {
@@ -66,6 +67,7 @@ export function App({
   const [showCapturePanel, setShowCapturePanel] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [quickSyncVersion, setQuickSyncVersion] = useState(0);
 
   const fetchProjects = useCallback(async () => {
     const list = await repository.listProjects();
@@ -412,7 +414,22 @@ export function App({
           </div>
         </main>
       ) : (
-        <main className="workspace-grid">
+        <>
+          {!showCreateForm && selectedProject && (
+            <QuickSyncBar
+              key={`sync-${selectedProject.id}`}
+              project={selectedProject}
+              conversationRepository={conversationRepository}
+              markRepository={markRepository}
+              onCaptureTab={onCaptureTab}
+              onInsertComposer={onInsertComposer}
+              onQuickSaved={async () => {
+                await fetchProjects();
+                setQuickSyncVersion((v) => v + 1);
+              }}
+            />
+          )}
+          <main className="workspace-grid">
           <aside className="project-sidebar" aria-label="Projects">
             <div className="sidebar-heading">
               <span>Projects</span>
@@ -481,6 +498,7 @@ export function App({
                 isBusy={isBusy}
                 conversationRepository={conversationRepository}
                 markRepository={markRepository}
+                externalRefreshTrigger={quickSyncVersion}
                 onLibraryChanged={() => {
                   void fetchProjects();
                 }}
@@ -493,6 +511,7 @@ export function App({
             ) : null}
           </div>
         </main>
+        </>
       )}
     </div>
   );

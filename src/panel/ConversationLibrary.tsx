@@ -95,7 +95,7 @@ export function ConversationLibrary({
     return () => {
       cancelled = true;
     };
-  }, [projectId, repository]);
+  }, [projectId, repository, refreshTrigger]);
 
   useEffect(() => {
     if (!markRepository || !selectedConversation) return;
