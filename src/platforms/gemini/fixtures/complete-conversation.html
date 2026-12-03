@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Storage Layer Discussion - Gemini</title>
+  </head>
+  <body>
+    <main>
+      <div class="conversation-header">
+        <span data-test-id="conversation-title">Storage Layer Discussion</span>
+      </div>
+      <div class="conversation-container">
+        <user-query>
+          <span class="file-chip" data-attachment-name="architecture-notes.md">architecture-notes.md</span>
+          <div class="query-text">How should we preserve ChatGPT and Gemini history?</div>
+          <button type="button" aria-label="Edit prompt">Edit</button>
+        </user-query>
+        <model-response>
+          <message-content>
+            <div class="markdown">
+              <p>Keep every turn immutable in IndexedDB with originating platform metadata.</p>
+              <button type="button" class="copy-button">Copy code</button>
+            </div>
+          </message-content>
+          <div class="response-footer">
+            <button type="button" aria-label="Regenerate">Regenerate</button>
+          </div>
+        </model-response>
+      </div>
+      <rich-textarea>
+        <div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt here"></div>
+      </rich-textarea>
+      <button type="button" aria-label="Send message">Send</button>
+    </main>
+  </body>
+</html>

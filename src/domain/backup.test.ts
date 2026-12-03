@@ -8,6 +8,7 @@ import {
   previewBackupImport,
 } from './backup';
 import { buildCapturePlan } from './conversation';
+import { approveMarkRecord, createMarkFromMessage } from './mark';
 import { createProjectRecord } from './project';
 
 function makeSnapshot(projectName: string, projectId: string, convTitle: string): BackupDataSnapshot {
@@ -131,5 +132,72 @@ describe('backup domain', () => {
       'Incoming Chat',
       'Beta Chat',
     ]);
+  });
+
+  it('keeps backward compatibility with v2 backups (no marks field) and round-trips/validates v3 marks', () => {
+    const v2Snap = makeSnapshot('LegacyV2', 'p-legacy', 'Old Chat');
+    // Simulate serialized v2 backup JSON with dbVersion=2 and no data.marks key.
+    const rawV2Payload = {
+      app: 'devbridge',
+      backupSchemaVersion: 1,
+      exportedAt: '2026-12-03T12:00:00.000Z',
+      dbVersion: 2,
+      data: {
+        projects: v2Snap.projects,
+        conversations: v2Snap.conversations,
+        captures: v2Snap.captures,
+        messages: v2Snap.messages,
+      },
+    };
+    const parsedV2 = parseAndValidateBackup(JSON.stringify(rawV2Payload));
+    expect(parsedV2.data.marks).toEqual([]);
+
+    // Now test v3 backup with marks + merge/overwrite conflict behavior.
+    const existingSnap = makeSnapshot('Alpha', 'p-existing', 'Existing Chat');
+    const incomingAlpha = makeSnapshot('alpha', 'p-incoming', 'Incoming Chat');
+    const alphaMark = approveMarkRecord(
+      createMarkFromMessage({
+        projectId: 'p-incoming',
+        conversation: incomingAlpha.conversations[0],
+        captureId: incomingAlpha.captures[0].id,
+        message: incomingAlpha.messages[1],
+        kind: 'decision_candidate',
+        id: 'mark-alpha',
+        now: '2026-12-03T12:10:00.000Z',
+      }),
+      { now: '2026-12-03T12:11:00.000Z' },
+    );
+
+    const v3Payload = createBackupPayload(
+      {
+        projects: incomingAlpha.projects,
+        conversations: incomingAlpha.conversations,
+        captures: incomingAlpha.captures,
+        messages: incomingAlpha.messages,
+        marks: [alphaMark],
+      },
+      3,
+      '2026-12-03T12:15:00.000Z',
+    );
+    const parsedV3 = parseAndValidateBackup(JSON.stringify(v3Payload));
+    expect(parsedV3.data.marks).toHaveLength(1);
+
+    // Merged into matching existing project remaps mark.projectId -> p-existing.
+    const merged = planBackupRestore(parsedV3, existingSnap, 'merge');
+    expect(merged.nextSnapshot.marks).toHaveLength(1);
+    expect(merged.nextSnapshot.marks?.[0]?.projectId).toBe('p-existing');
+    expect(merged.summary.addedMarks).toBe(1);
+
+    // Invalid mark (e.g., missing approvedAt on approved mark) is rejected strictly.
+    const invalidMarkPayload = {
+      ...v3Payload,
+      data: {
+        ...v3Payload.data,
+        marks: [{ ...alphaMark, approvedAt: undefined }],
+      },
+    };
+    expect(() => parseAndValidateBackup(JSON.stringify(invalidMarkPayload))).toThrow(
+      BackupValidationError,
+    );
   });
 });

@@ -1,16 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   CaptureSnapshot,
   Conversation,
   Message,
   PLATFORM_LABELS,
 } from '../domain/conversation';
+import {
+  MARK_KIND_LABELS,
+  MARK_NOTE_MAX_LENGTH,
+  MARK_STATEMENT_MAX_LENGTH,
+  Mark,
+  MarkKind,
+  deriveDefaultStatementFromText,
+} from '../domain/mark';
 import { ConversationRepository } from '../storage/conversationRepository';
+import { MarkRepository } from '../storage/markRepository';
 
 interface ConversationLibraryProps {
   projectId: string;
   repository: ConversationRepository;
+  markRepository?: MarkRepository;
   onLibraryChanged?: () => void;
+  onMarksChanged?: () => void;
 }
 
 const SAMPLE_FIXTURE_MESSAGES = [
@@ -27,9 +38,13 @@ const SAMPLE_FIXTURE_MESSAGES = [
 export function ConversationLibrary({
   projectId,
   repository,
+  markRepository,
   onLibraryChanged,
+  onMarksChanged,
 }: ConversationLibraryProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [platformFilter, setPlatformFilter] = useState<'all' | 'chatgpt' | 'gemini' | 'claude' | 'other'>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -40,8 +55,14 @@ export function ConversationLibrary({
   const [captures, setCaptures] = useState<CaptureSnapshot[]>([]);
   const [activeCaptureId, setActiveCaptureId] = useState<string | undefined>(undefined);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [conversationMarks, setConversationMarks] = useState<Mark[]>([]);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+
+  const [draftingMessageId, setDraftingMessageId] = useState<string | null>(null);
+  const [draftKind, setDraftKind] = useState<MarkKind>('decision_candidate');
+  const [draftStatement, setDraftStatement] = useState('');
+  const [draftNote, setDraftNote] = useState('');
 
   const refreshList = useCallback(async () => {
     const items = await repository.listConversationsByProject(projectId);
@@ -93,20 +114,68 @@ export function ConversationLibrary({
     setIsLoadingDetail(true);
     setActionError(null);
     setConfirmingDeleteId(null);
+    setDraftingMessageId(null);
     try {
-      const [captureList, messageList] = await Promise.all([
+      const [captureList, messageList, marksList] = await Promise.all([
         repository.listCapturesByConversation(conversation.id),
         repository.getConversationMessages(conversation.id, captureId),
+        markRepository
+          ? markRepository.listMarksByConversation(conversation.id)
+          : Promise.resolve([]),
       ]);
       setCaptures(captureList);
       setActiveCaptureId(captureId ?? conversation.latestCaptureId);
       setMessages(messageList);
+      setConversationMarks(marksList);
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : 'Failed to load conversation messages.',
       );
     } finally {
       setIsLoadingDetail(false);
+    }
+  }
+
+  function startMarkDraft(message: Message, kind: MarkKind) {
+    setDraftingMessageId(message.id);
+    setDraftKind(kind);
+    setDraftStatement(deriveDefaultStatementFromText(message.text));
+    setDraftNote('');
+    setActionError(null);
+    setActionNotice(null);
+  }
+
+  async function handleCreateMark(event: FormEvent<HTMLFormElement>, message: Message) {
+    event.preventDefault();
+    if (!markRepository || !selectedConversation) return;
+
+    setIsBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await markRepository.createMark({
+        projectId,
+        conversationId: selectedConversation.id,
+        captureId: activeCaptureId ?? selectedConversation.latestCaptureId,
+        messageId: message.id,
+        kind: draftKind,
+        statement: draftStatement,
+        userNote: draftNote,
+      });
+      const updatedMarks = await markRepository.listMarksByConversation(selectedConversation.id);
+      setConversationMarks(updatedMarks);
+      setDraftingMessageId(null);
+      setDraftNote('');
+      setActionNotice(
+        draftKind === 'decision_candidate'
+          ? 'Saved decision candidate as proposed in Decision ledger.'
+          : 'Saved open question in Decision ledger.',
+      );
+      onMarksChanged?.();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Failed to save mark.');
+    } finally {
+      setIsBusy(false);
     }
   }
 
@@ -251,8 +320,8 @@ export function ConversationLibrary({
                 Delete &ldquo;{selectedConversation.title}&rdquo;?
               </h4>
               <p>
-                This permanently removes this conversation, its capture snapshots, and its
-                stored messages from local browser storage.
+                This permanently removes this conversation, its capture snapshots, its stored
+                messages, and any decision marks anchored to it from local browser storage.
               </p>
               <div className="delete-confirm-actions">
                 <button
@@ -316,50 +385,191 @@ export function ConversationLibrary({
             <p className="library-empty">Loading messages...</p>
           ) : (
             <ol className="message-list">
-              {messages.map((msg) => (
-                <li key={msg.id} className={`message-card role-${msg.role}`}>
-                  <div className="message-header">
-                    <span className="role-badge">{msg.role}</span>
-                    <span className="message-meta">
-                      #{msg.order + 1} &bull; {msg.contentHash.slice(0, 8)}
-                    </span>
-                  </div>
-                  <pre className="message-text">{msg.text}</pre>
-                </li>
-              ))}
+              {messages.map((msg) => {
+                const msgMarks = conversationMarks.filter((m) => m.messageId === msg.id);
+                const isDrafting = draftingMessageId === msg.id;
+
+                return (
+                  <li key={msg.id} className={`message-card role-${msg.role}`}>
+                    <div className="message-header">
+                      <span className="role-badge">{msg.role}</span>
+                      <span className="message-meta">
+                        #{msg.order + 1} &bull; {msg.contentHash.slice(0, 8)}
+                      </span>
+                    </div>
+                    <pre className="message-text">{msg.text}</pre>
+
+                    {msgMarks.length > 0 && (
+                      <div className="message-mark-chips">
+                        {msgMarks.map((mark) => (
+                          <span
+                            key={mark.id}
+                            className={`status-badge mark-status-${mark.status}`}
+                          >
+                            {MARK_KIND_LABELS[mark.kind]} ({mark.status})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {markRepository && !isDrafting && (
+                      <div className="message-mark-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={isBusy}
+                          onClick={() => startMarkDraft(msg, 'decision_candidate')}
+                        >
+                          + Decision candidate
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={isBusy}
+                          onClick={() => startMarkDraft(msg, 'open_question')}
+                        >
+                          + Open question
+                        </button>
+                      </div>
+                    )}
+
+                    {markRepository && isDrafting && (
+                      <form
+                        className="mark-inline-form"
+                        aria-label={`Mark message #${msg.order + 1}`}
+                        onSubmit={(event) => void handleCreateMark(event, msg)}
+                      >
+                        <p className="field-hint">
+                          {draftKind === 'decision_candidate'
+                            ? 'Decision candidates always start as proposed and require explicit approval in the Decision ledger.'
+                            : 'Open questions stay non-decision items until resolved.'}
+                        </p>
+                        <label htmlFor={`draft-statement-${msg.id}`}>Statement</label>
+                        <textarea
+                          id={`draft-statement-${msg.id}`}
+                          rows={2}
+                          maxLength={MARK_STATEMENT_MAX_LENGTH}
+                          value={draftStatement}
+                          onChange={(event) => setDraftStatement(event.target.value)}
+                          disabled={isBusy}
+                        />
+                        <label htmlFor={`draft-note-${msg.id}`}>User note (optional)</label>
+                        <input
+                          id={`draft-note-${msg.id}`}
+                          type="text"
+                          maxLength={MARK_NOTE_MAX_LENGTH}
+                          value={draftNote}
+                          onChange={(event) => setDraftNote(event.target.value)}
+                          disabled={isBusy}
+                        />
+                        <div className="form-actions">
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={isBusy}>
+                            {draftKind === 'decision_candidate'
+                              ? 'Save as proposed'
+                              : 'Save open question'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={isBusy}
+                            onClick={() => setDraftingMessageId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           )}
         </div>
       ) : conversations.length === 0 ? (
         <div className="library-empty">
           <p>
-            No conversations saved to this project yet. Live platform capture arrives in the next
-            milestone, or you can load a local test fixture to preview browsing.
+            No conversations saved to this project yet. Use <strong>Capture / Import</strong> to
+            save from ChatGPT, Gemini, Claude, or Paste Transcript, or load a sample fixture.
           </p>
         </div>
       ) : (
-        <ul className="conversation-list">
-          {conversations.map((conv) => (
-            <li key={conv.id}>
-              <button
-                type="button"
-                className="conversation-item"
-                onClick={() => void openConversation(conv)}
-              >
-                <div className="conversation-item-top">
-                  <span className="conversation-item-title">{conv.title}</span>
-                  <span className="platform-badge">{PLATFORM_LABELS[conv.platform]}</span>
+        <>
+          <div className="library-filter-row">
+            <label htmlFor="conv-search-input" className="sr-only">
+              Search conversations
+            </label>
+            <input
+              id="conv-search-input"
+              type="search"
+              className="search-input-compact"
+              placeholder="Search conversations..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            <select
+              aria-label="Filter conversations by platform"
+              className="select-compact"
+              value={platformFilter}
+              onChange={(event) =>
+                setPlatformFilter(
+                  event.target.value as 'all' | 'chatgpt' | 'gemini' | 'claude' | 'other',
+                )
+              }
+            >
+              <option value="all">All platforms</option>
+              <option value="chatgpt">Platform: ChatGPT</option>
+              <option value="gemini">Platform: Gemini</option>
+              <option value="claude">Platform: Claude</option>
+              <option value="other">Platform: Other</option>
+            </select>
+          </div>
+
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = conversations.filter((conv) => {
+              if (platformFilter !== 'all' && conv.platform !== platformFilter) {
+                return false;
+              }
+              if (q && !conv.title.toLowerCase().includes(q)) {
+                return false;
+              }
+              return true;
+            });
+
+            if (filtered.length === 0) {
+              return (
+                <div className="library-empty">
+                  <p>No conversations match the current search or platform filter.</p>
                 </div>
-                <div className="conversation-item-meta">
-                  <span>Captured: {new Date(conv.updatedAt).toLocaleString()}</span>
-                  <span>
-                    {conv.messageCount} message{conv.messageCount === 1 ? '' : 's'}
-                  </span>
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
+              );
+            }
+
+            return (
+              <ul className="conversation-list">
+                {filtered.map((conv) => (
+                  <li key={conv.id}>
+                    <button
+                      type="button"
+                      className="conversation-item"
+                      onClick={() => void openConversation(conv)}
+                    >
+                      <div className="conversation-item-top">
+                        <span className="conversation-item-title">{conv.title}</span>
+                        <span className="platform-badge">{PLATFORM_LABELS[conv.platform]}</span>
+                      </div>
+                      <div className="conversation-item-meta">
+                        <span>Captured: {new Date(conv.updatedAt).toLocaleString()}</span>
+                        <span>
+                          {conv.messageCount} message{conv.messageCount === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+        </>
       )}
     </section>
   );

@@ -1,16 +1,18 @@
 export const DEFAULT_DB_NAME = 'devbridge_db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const PROJECTS_STORE = 'projects';
 export const CONVERSATIONS_STORE = 'conversations';
 export const CAPTURES_STORE = 'captures';
 export const MESSAGES_STORE = 'messages';
+export const MARKS_STORE = 'marks';
 
 export const ALL_STORES = [
   PROJECTS_STORE,
   CONVERSATIONS_STORE,
   CAPTURES_STORE,
   MESSAGES_STORE,
+  MARKS_STORE,
 ] as const;
 
 export class StorageError extends Error {
@@ -54,6 +56,14 @@ export function applySchemaMigration(db: IDBDatabase, oldVersion: number): void 
         unique: false,
       });
     }
+  }
+
+  if (oldVersion < 3 && !db.objectStoreNames.contains(MARKS_STORE)) {
+    const marksStore = db.createObjectStore(MARKS_STORE, { keyPath: 'id' });
+    marksStore.createIndex('by_projectId', 'projectId', { unique: false });
+    marksStore.createIndex('by_conversationId', 'conversationId', { unique: false });
+    marksStore.createIndex('by_messageId', 'messageId', { unique: false });
+    marksStore.createIndex('by_status', 'status', { unique: false });
   }
 }
 

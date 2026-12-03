@@ -1,17 +1,24 @@
 export const PROJECT_SCHEMA_VERSION = 1;
 export const PROJECT_NAME_MAX_LENGTH = 80;
 export const PROJECT_BRIEF_MAX_LENGTH = 2000;
+export const PROJECT_LIST_ITEM_MAX_LENGTH = 300;
+export const PROJECT_LIST_MAX_ITEMS = 50;
+export const PROJECT_PROGRESS_MAX_LENGTH = 2000;
 
 export interface Project {
   id: string;
   name: string;
   brief: string;
+  goals?: string[];
+  constraints?: string[];
+  relevantFiles?: string[];
+  progressSummary?: string;
   createdAt: string;
   updatedAt: string;
   schemaVersion: number;
 }
 
-export type ProjectField = 'name' | 'brief';
+export type ProjectField = 'name' | 'brief' | 'goals' | 'constraints' | 'relevantFiles' | 'progressSummary';
 
 export class ProjectValidationError extends Error {
   readonly field: ProjectField;
@@ -151,6 +158,99 @@ export function updateProjectBriefRecord(
   return {
     ...project,
     brief: normalizeProjectBrief(newBrief),
+    updatedAt: getUtcTimestamp(now),
+  };
+}
+
+export interface ProjectContinuityInput {
+  goals?: readonly string[];
+  constraints?: readonly string[];
+  relevantFiles?: readonly string[];
+  progressSummary?: string;
+}
+
+export function normalizeProjectStringList(items: readonly string[] | undefined): string[] {
+  if (!items || items.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of items) {
+    const cleaned = raw.replace(/\r\n/g, '\n').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    normalized.push(cleaned);
+  }
+  return normalized;
+}
+
+export function validateProjectStringList(
+  items: readonly string[] | undefined,
+  field: 'goals' | 'constraints' | 'relevantFiles',
+): void {
+  const normalized = normalizeProjectStringList(items);
+  if (normalized.length > PROJECT_LIST_MAX_ITEMS) {
+    throw new ProjectValidationError(
+      field,
+      `${field} cannot contain more than ${PROJECT_LIST_MAX_ITEMS} items.`,
+    );
+  }
+  for (const entry of normalized) {
+    if (entry.length > PROJECT_LIST_ITEM_MAX_LENGTH) {
+      throw new ProjectValidationError(
+        field,
+        `Each entry in ${field} must be ${PROJECT_LIST_ITEM_MAX_LENGTH} characters or fewer.`,
+      );
+    }
+  }
+}
+
+export function updateProjectContinuityRecord(
+  project: Project,
+  input: ProjectContinuityInput,
+  now?: string,
+): Project {
+  if (input.goals !== undefined) {
+    validateProjectStringList(input.goals, 'goals');
+  }
+  if (input.constraints !== undefined) {
+    validateProjectStringList(input.constraints, 'constraints');
+  }
+  if (input.relevantFiles !== undefined) {
+    validateProjectStringList(input.relevantFiles, 'relevantFiles');
+  }
+
+  const nextProgress =
+    input.progressSummary !== undefined
+      ? normalizeProjectBrief(input.progressSummary)
+      : project.progressSummary;
+
+  if (nextProgress !== undefined && nextProgress.length > PROJECT_PROGRESS_MAX_LENGTH) {
+    throw new ProjectValidationError(
+      'progressSummary',
+      `Progress summary must be ${PROJECT_PROGRESS_MAX_LENGTH} characters or fewer.`,
+    );
+  }
+
+  const nextGoals =
+    input.goals !== undefined ? normalizeProjectStringList(input.goals) : project.goals;
+  const nextConstraints =
+    input.constraints !== undefined
+      ? normalizeProjectStringList(input.constraints)
+      : project.constraints;
+  const nextFiles =
+    input.relevantFiles !== undefined
+      ? normalizeProjectStringList(input.relevantFiles)
+      : project.relevantFiles;
+
+  return {
+    ...project,
+    goals: nextGoals && nextGoals.length > 0 ? nextGoals : undefined,
+    constraints: nextConstraints && nextConstraints.length > 0 ? nextConstraints : undefined,
+    relevantFiles: nextFiles && nextFiles.length > 0 ? nextFiles : undefined,
+    progressSummary: nextProgress && nextProgress.length > 0 ? nextProgress : undefined,
     updatedAt: getUtcTimestamp(now),
   };
 }

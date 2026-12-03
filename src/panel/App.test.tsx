@@ -6,6 +6,7 @@ import { buildCapturePlan } from '../domain/conversation';
 import { createProjectRecord } from '../domain/project';
 import { IndexedDBBackupRepository } from '../storage/backupRepository';
 import { IndexedDBConversationRepository } from '../storage/conversationRepository';
+import { IndexedDBMarkRepository } from '../storage/markRepository';
 import {
   IndexedDBProjectRepository,
   ProjectRepository,
@@ -29,9 +30,10 @@ describe('App project management workflow', () => {
   function makeRepos(dbName: string) {
     const projectRepo = new IndexedDBProjectRepository(dbName);
     const convRepo = new IndexedDBConversationRepository(dbName);
+    const markRepo = new IndexedDBMarkRepository(dbName);
     const backupRepo = new IndexedDBBackupRepository(dbName);
-    openRepos.push(projectRepo, convRepo, backupRepo);
-    return { projectRepo, convRepo, backupRepo };
+    openRepos.push(projectRepo, convRepo, markRepo, backupRepo);
+    return { projectRepo, convRepo, markRepo, backupRepo };
   }
 
   afterEach(() => {
@@ -336,7 +338,7 @@ describe('App project management workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Capture / Import' }));
 
     // Streaming refusal saves nothing.
-    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
     expect(
       await screen.findByText('ChatGPT is still generating a response.'),
     ).toBeInTheDocument();
@@ -344,7 +346,7 @@ describe('App project management workflow', () => {
 
     // Partial capture shows warning, creates a new project inline, and saves on explicit confirmation.
     mode = 'partial';
-    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
 
     expect(await screen.findByText('Partial capture')).toBeInTheDocument();
     expect(screen.getByText('Earlier turns appear unloaded.')).toBeInTheDocument();
@@ -357,7 +359,7 @@ describe('App project management workflow', () => {
 
     // Repeat capture into the created project yields 0 duplicates.
     await user.click(screen.getByRole('button', { name: 'Capture another' }));
-    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+    await user.click(screen.getByRole('button', { name: /Inspect active AI tab/i }));
     await user.click(await screen.findByRole('button', { name: 'Confirm & save to project' }));
 
     expect(
@@ -408,5 +410,188 @@ describe('App project management workflow', () => {
     expect(await screen.findByText(/Saved to .Paste Target./i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'View in project' }));
     expect(await screen.findByText('Claude Architecture Notes')).toBeInTheDocument();
+  });
+
+  it('curates decision candidates and open questions in the Decision ledger with explicit approval, supersession, and project isolation', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('ledger_ui');
+    const { projectRepo, convRepo, markRepo, backupRepo } = makeRepos(dbName);
+
+    const projectA = await projectRepo.createProject({ name: 'Ledger Alpha' });
+    const projectB = await projectRepo.createProject({ name: 'Isolated Beta' });
+
+    await convRepo.saveCapture({
+      projectId: projectA.id,
+      platform: 'chatgpt',
+      title: 'Persistence Architecture',
+      sourceUrl: 'https://chatgpt.com/c/ledger-1',
+      capturedAt: '2026-12-03T12:00:00.000Z',
+      messages: [
+        { role: 'user', text: 'Should we keep IndexedDB or switch to SQLite?' },
+        { role: 'assistant', text: 'Use IndexedDB v3 in v0.1.' },
+        { role: 'assistant', text: 'Add JSON backup backward compatibility for v2 exports.' },
+      ],
+    });
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        markRepository={markRepo}
+        backupRepository={backupRepo}
+      />,
+    );
+
+    const alphaButton = await screen.findByRole('button', { name: /Ledger Alpha/i });
+    await user.click(alphaButton);
+
+    await user.click(await screen.findByRole('button', { name: /Persistence Architecture/i }));
+    await screen.findByText('Use IndexedDB v3 in v0.1.');
+
+    // 1. Mark assistant message #2 as Decision candidate -> starts proposed (OD-05 Option a).
+    const candidateButtons = screen.getAllByRole('button', { name: '+ Decision candidate' });
+    await user.click(candidateButtons[1]!);
+    await user.type(screen.getByLabelText('User note (optional)'), 'Initial v0.1 storage choice');
+    await user.click(screen.getByRole('button', { name: 'Save as proposed' }));
+
+    expect(
+      await screen.findByText('Saved decision candidate as proposed in Decision ledger.'),
+    ).toBeInTheDocument();
+
+    // Verify ledger lists it as Proposed with Approve button.
+    const approveBtn = await screen.findByRole('button', { name: 'Approve' });
+    const ledgerRegion = screen.getByRole('region', { name: 'Decision ledger' });
+    expect(ledgerRegion).toHaveTextContent('1 proposed');
+    await user.click(approveBtn);
+    expect(await screen.findByText('Approved decision with UTC timestamp.')).toBeInTheDocument();
+
+    // 2. Mark user message #1 as Open question (no Approve button allowed).
+    const questionButtons = screen.getAllByRole('button', { name: '+ Open question' });
+    await user.click(questionButtons[0]!);
+    await user.click(screen.getByRole('button', { name: 'Save open question' }));
+    expect(await screen.findByText('Saved open question in Decision ledger.')).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /Proposed \(1\)/i })).toBeInTheDocument();
+
+    // 3. Mark assistant message #3 as another Decision candidate and supersede the first.
+    const updatedCandidateButtons = screen.getAllByRole('button', { name: '+ Decision candidate' });
+    await user.click(updatedCandidateButtons[2]!);
+    await user.click(screen.getByRole('button', { name: 'Save as proposed' }));
+
+    const nextApproveBtns = await screen.findAllByRole('button', { name: 'Approve' });
+    expect(nextApproveBtns).toHaveLength(1);
+    await user.click(nextApproveBtns[0]!);
+    expect(await screen.findByRole('tab', { name: /Approved \(2\)/i })).toBeInTheDocument();
+
+    // Filter to Approved -> supersede the original IndexedDB decision with the backup compatibility one.
+    await user.click(screen.getByRole('tab', { name: /Approved \(2\)/i }));
+    const supersedeButtons = await screen.findAllByRole('button', { name: 'Supersede' });
+    await user.click(supersedeButtons[1]!);
+    await user.click(screen.getByRole('button', { name: 'Confirm supersede' }));
+
+    expect(
+      await screen.findByText('Marked decision as superseded while preserving historical provenance.'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Superseded \(1\)/i }));
+    expect(await screen.findByText(/Superseded by:/i)).toBeInTheDocument();
+
+    // 4. Switching to Project B shows strict per-project isolation (0 marks).
+    await user.click(screen.getByRole('button', { name: new RegExp(projectB.name) }));
+    expect(
+      await screen.findByText(/No decision candidates or open questions marked yet/i),
+    ).toBeInTheDocument();
+  });
+
+  it('builds cross-platform continuity packages, handles composer-insert fallback, searches, and reviews agent proposals', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('continuity_ui');
+    const { projectRepo, convRepo, markRepo, backupRepo } = makeRepos(dbName);
+
+    const project = await projectRepo.createProject({
+      name: 'Unified Continuity',
+      brief: 'Connect ChatGPT, Gemini, Claude, and IDE agents.',
+    });
+    const gptCap = await convRepo.saveCapture({
+      projectId: project.id,
+      platform: 'chatgpt',
+      title: 'ChatGPT Spec',
+      capturedAt: '2026-12-03T10:00:00.000Z',
+      messages: [{ role: 'assistant', text: 'Keep immutable messages chronologically.' }],
+    });
+    await convRepo.saveCapture({
+      projectId: project.id,
+      platform: 'gemini',
+      title: 'Gemini UI Review',
+      capturedAt: '2026-12-03T11:00:00.000Z',
+      messages: [{ role: 'user', text: 'Use Neo-Brutalist contrast.' }],
+    });
+
+    const approvedMark = await markRepo.createMark({
+      projectId: project.id,
+      conversationId: gptCap.conversation.id,
+      captureId: gptCap.capture.id,
+      messageId: gptCap.newMessages[0]!.id,
+      kind: 'decision_candidate',
+      statement: 'Preserve full chronological history.',
+    });
+    await markRepo.approveMark(approvedMark.id);
+
+    // Import a proposed-only decision from M7 agent companion -> must start as proposed!
+    await markRepo.importAgentProposals?.([
+      {
+        id: 'agent-prop-1',
+        projectId: project.id,
+        kind: 'decision_candidate',
+        statement: 'Add --read-only flag support in Antigravity MCP.',
+        proposedBy: 'antigravity',
+        sourceLabel: 'IDE workspace review',
+      },
+    ]);
+
+    const mockInsertComposer = async () => ({
+      ok: false as const,
+      platform: 'gemini' as const,
+      code: 'composer_missing' as const,
+      reason: 'Gemini composer was not found on active tab.',
+    });
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        markRepository={markRepo}
+        backupRepository={backupRepo}
+        onInsertComposer={mockInsertComposer}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Unified Continuity' })).toBeInTheDocument();
+
+    // Agent proposal shows clearly in Decision ledger as proposed (never auto-approved).
+    expect(await screen.findByText('Agent proposal (antigravity)')).toBeInTheDocument();
+    expect(
+      screen.getByText('Add --read-only flag support in Antigravity MCP.'),
+    ).toBeInTheDocument();
+
+    // Search/filter conversations works.
+    await user.selectOptions(screen.getByLabelText('Filter conversations by platform'), 'gemini');
+    expect(screen.getByText('Gemini UI Review')).toBeInTheDocument();
+    expect(screen.queryByText('ChatGPT Spec')).not.toBeInTheDocument();
+
+    // Expand Continuity Builder and verify full history + approved decision + copy fallback on insert failure.
+    await user.click(screen.getByRole('button', { name: 'Build continuity package' }));
+    const previewBox = await screen.findByLabelText('Package preview (editable before send/copy)');
+    expect((previewBox as HTMLTextAreaElement).value).toContain(
+      'Preserve full chronological history.',
+    );
+    expect((previewBox as HTMLTextAreaElement).value).toContain('Use Neo-Brutalist contrast.');
+    expect((previewBox as HTMLTextAreaElement).value).not.toContain(
+      'Add --read-only flag support in Antigravity MCP.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Insert into active composer' }));
+    expect(
+      await screen.findByText(/Gemini composer was not found on active tab/i),
+    ).toBeInTheDocument();
   });
 });

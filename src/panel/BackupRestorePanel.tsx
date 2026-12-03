@@ -6,11 +6,22 @@ import {
   RestoreSummary,
 } from '../domain/backup';
 import { BackupRepository } from '../storage/backupRepository';
+import { AgentProposalImportInput, MarkRepository } from '../storage/markRepository';
 
 interface BackupRestorePanelProps {
   repository: BackupRepository;
+  markRepository?: MarkRepository;
   onRestored: () => Promise<void>;
   onClose: () => void;
+}
+
+function validateLoopbackBridgeUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl.trim());
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== 'http:' || (host !== '127.0.0.1' && host !== 'localhost')) {
+    throw new Error('Companion bridge URL must use http://127.0.0.1 or http://localhost.');
+  }
+  return parsed.origin;
 }
 
 const STRATEGY_LABELS: Record<
@@ -36,6 +47,7 @@ const STRATEGY_LABELS: Record<
 
 export function BackupRestorePanel({
   repository,
+  markRepository,
   onRestored,
   onClose,
 }: BackupRestorePanelProps) {
@@ -47,6 +59,59 @@ export function BackupRestorePanel({
   const [pendingBackup, setPendingBackup] = useState<DevBridgeBackup | null>(null);
   const [preview, setPreview] = useState<BackupImportPreview | null>(null);
   const [strategy, setStrategy] = useState<BackupConflictStrategy>('skip');
+
+  const [bridgeUrl, setBridgeUrl] = useState('http://127.0.0.1:41937');
+  const [bridgeToken, setBridgeToken] = useState('');
+  const [bridgeStatus, setBridgeStatus] = useState<string | null>(null);
+
+  async function handleSyncCompanion() {
+    setIsBusy(true);
+    setError(null);
+    setBridgeStatus(null);
+    try {
+      const origin = validateLoopbackBridgeUrl(bridgeUrl);
+      const token = bridgeToken.trim();
+      if (token.length < 16) {
+        throw new Error('Enter the pairing bearer token printed by `node companion/cli.mjs serve`.');
+      }
+
+      const backup = await repository.exportBackup();
+      const response = await fetch(`${origin}/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(backup),
+      });
+
+      const body = (await response.json()) as {
+        error?: string;
+        synced?: { projects: number; conversations: number; messages: number; marks: number };
+        pendingProposals?: AgentProposalImportInput[];
+      };
+
+      if (!response.ok) {
+        throw new Error(body.error ?? `Companion bridge rejected request (${response.status}).`);
+      }
+
+      let importedCount = 0;
+      if (markRepository?.importAgentProposals && Array.isArray(body.pendingProposals)) {
+        importedCount = await markRepository.importAgentProposals(body.pendingProposals);
+        if (importedCount > 0) {
+          await onRestored();
+        }
+      }
+
+      setBridgeStatus(
+        `Synced ${body.synced?.projects ?? 0} project(s), ${body.synced?.messages ?? 0} message(s), and ${body.synced?.marks ?? 0} mark(s) to SQLite WAL. Imported ${importedCount} new agent proposal(s) into Review Queue (proposed status).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to sync with Local Companion Bridge.');
+    } finally {
+      setIsBusy(false);
+    }
+  }
 
   async function handleExport() {
     setIsBusy(true);
@@ -68,7 +133,7 @@ export function BackupRestorePanel({
       URL.revokeObjectURL(url);
 
       setExportStatus(
-        `Exported ${backup.data.projects.length} project(s), ${backup.data.conversations.length} conversation(s), and ${backup.data.messages.length} message(s).`,
+        `Exported ${backup.data.projects.length} project(s), ${backup.data.conversations.length} conversation(s), ${backup.data.messages.length} message(s), and ${backup.data.marks?.length ?? 0} decision mark(s).`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to export backup.');
@@ -144,7 +209,8 @@ export function BackupRestorePanel({
       <div className="backup-block">
         <h3>Export local data</h3>
         <p className="field-hint">
-          Downloads all projects, conversations, capture snapshots, and messages as JSON.
+          Downloads all projects, conversations, capture snapshots, messages, and decision marks as
+          JSON.
         </p>
         <button
           type="button"
@@ -183,7 +249,7 @@ export function BackupRestorePanel({
                 Incoming: {preview.incomingCounts.projects} project(s),{' '}
                 {preview.incomingCounts.conversations} conversation(s),{' '}
                 {preview.incomingCounts.captures} capture(s), {preview.incomingCounts.messages}{' '}
-                message(s)
+                message(s), {preview.incomingCounts.marks} mark(s)
               </li>
               <li>
                 New projects: {preview.newProjectsCount} &bull; Conflicting projects:{' '}
@@ -254,9 +320,55 @@ export function BackupRestorePanel({
               Restore complete ({restoreStatus.strategy}): added {restoreStatus.addedProjects}{' '}
               project(s), overwritten {restoreStatus.overwrittenProjects}, skipped{' '}
               {restoreStatus.skippedProjects}; added {restoreStatus.addedConversations}{' '}
-              conversation(s).
+              conversation(s), {restoreStatus.addedMarks} mark(s).
             </span>
           </div>
+        )}
+      </div>
+
+      <div className="backup-block">
+        <h3>Local Companion Bridge (Optional MCP sync)</h3>
+        <p className="field-hint">
+          Optional connection for Antigravity, Codex, Claude Code, and MCP clients. Extension stays
+          100% functional without running the companion (use JSON backup + Markdown export).
+        </p>
+        <div className="continuity-controls-grid">
+          <div className="field">
+            <label htmlFor="companion-url-input">Loopback bridge URL</label>
+            <input
+              id="companion-url-input"
+              type="text"
+              value={bridgeUrl}
+              onChange={(event) => setBridgeUrl(event.target.value)}
+              disabled={isBusy}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="companion-token-input">Pairing bearer token</label>
+            <input
+              id="companion-token-input"
+              type="password"
+              placeholder="Paste token from companion CLI"
+              value={bridgeToken}
+              onChange={(event) => setBridgeToken(event.target.value)}
+              disabled={isBusy}
+            />
+          </div>
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={isBusy}
+            onClick={() => void handleSyncCompanion()}
+          >
+            Sync with Local Companion &amp; Pull Proposals
+          </button>
+        </div>
+        {bridgeStatus && (
+          <p className="field-hint" role="status">
+            {bridgeStatus}
+          </p>
         )}
       </div>
     </section>

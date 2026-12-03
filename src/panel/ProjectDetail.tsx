@@ -2,22 +2,30 @@ import { FormEvent, useState } from 'react';
 import {
   PROJECT_BRIEF_MAX_LENGTH,
   PROJECT_NAME_MAX_LENGTH,
+  PROJECT_PROGRESS_MAX_LENGTH,
   Project,
+  ProjectContinuityInput,
   normalizeProjectBrief,
   validateProjectBrief,
   validateProjectName,
 } from '../domain/project';
 import { ConversationRepository } from '../storage/conversationRepository';
+import { MarkRepository } from '../storage/markRepository';
+import { ContextPackagePanel, InsertComposerFn } from './ContextPackagePanel';
 import { ConversationLibrary } from './ConversationLibrary';
+import { DecisionLedgerPanel } from './DecisionLedgerPanel';
 
 interface ProjectDetailProps {
   project: Project;
   allProjects: readonly Project[];
   isBusy: boolean;
   conversationRepository: ConversationRepository;
+  markRepository: MarkRepository;
+  onInsertComposer?: InsertComposerFn;
   onLibraryChanged?: () => void;
   onRename: (projectId: string, newName: string) => Promise<boolean>;
   onSaveBrief: (projectId: string, newBrief: string) => Promise<boolean>;
+  onSaveContinuity?: (projectId: string, input: ProjectContinuityInput) => Promise<boolean>;
   onDelete: (projectId: string) => Promise<boolean>;
 }
 
@@ -26,10 +34,13 @@ export function ProjectDetail({
   allProjects,
   isBusy,
   conversationRepository,
+  markRepository,
   onLibraryChanged,
   onRename,
   onSaveBrief,
+  onSaveContinuity,
   onDelete,
+  onInsertComposer,
 }: ProjectDetailProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(project.name);
@@ -38,7 +49,15 @@ export function ProjectDetail({
   const [briefDraft, setBriefDraft] = useState(project.brief);
   const [briefSavedNotice, setBriefSavedNotice] = useState(false);
 
+  const [showContinuityMeta, setShowContinuityMeta] = useState(false);
+  const [goalsDraft, setGoalsDraft] = useState((project.goals ?? []).join('\n'));
+  const [constraintsDraft, setConstraintsDraft] = useState((project.constraints ?? []).join('\n'));
+  const [filesDraft, setFilesDraft] = useState((project.relevantFiles ?? []).join('\n'));
+  const [progressDraft, setProgressDraft] = useState(project.progressSummary ?? '');
+  const [continuitySavedNotice, setContinuitySavedNotice] = useState(false);
+
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [ledgerRefreshTrigger, setLedgerRefreshTrigger] = useState(0);
 
   const renameError =
     isRenaming && renameTouched
@@ -245,11 +264,118 @@ export function ProjectDetail({
         <span>Updated: {new Date(project.updatedAt).toLocaleString()}</span>
       </div>
 
+      {onSaveContinuity && (
+        <div className="continuity-meta-block">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowContinuityMeta((prev) => !prev)}
+          >
+            {showContinuityMeta
+              ? 'Hide goals, constraints & files'
+              : 'Goals, constraints, files & progress'}
+          </button>
+
+          {showContinuityMeta && (
+            <form
+              className="mark-inline-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onSaveContinuity(project.id, {
+                  goals: goalsDraft.split('\n'),
+                  constraints: constraintsDraft.split('\n'),
+                  relevantFiles: filesDraft.split('\n'),
+                  progressSummary: progressDraft,
+                }).then((ok) => {
+                  if (ok) setContinuitySavedNotice(true);
+                });
+              }}
+            >
+              <label htmlFor="continuity-goals">Project goals (one per line)</label>
+              <textarea
+                id="continuity-goals"
+                rows={2}
+                value={goalsDraft}
+                onChange={(e) => {
+                  setGoalsDraft(e.target.value);
+                  setContinuitySavedNotice(false);
+                }}
+              />
+              <label htmlFor="continuity-constraints">Constraints (one per line)</label>
+              <textarea
+                id="continuity-constraints"
+                rows={2}
+                value={constraintsDraft}
+                onChange={(e) => {
+                  setConstraintsDraft(e.target.value);
+                  setContinuitySavedNotice(false);
+                }}
+              />
+              <label htmlFor="continuity-files">Relevant files (one path per line)</label>
+              <textarea
+                id="continuity-files"
+                rows={2}
+                placeholder="src/domain/contextPackage.ts"
+                value={filesDraft}
+                onChange={(e) => {
+                  setFilesDraft(e.target.value);
+                  setContinuitySavedNotice(false);
+                }}
+              />
+              <label htmlFor="continuity-progress">Implementation progress</label>
+              <textarea
+                id="continuity-progress"
+                rows={2}
+                maxLength={PROJECT_PROGRESS_MAX_LENGTH}
+                value={progressDraft}
+                onChange={(e) => {
+                  setProgressDraft(e.target.value);
+                  setContinuitySavedNotice(false);
+                }}
+              />
+              <div className="form-actions">
+                <button type="submit" className="btn btn-primary btn-sm" disabled={isBusy}>
+                  Save continuity context
+                </button>
+                {continuitySavedNotice && (
+                  <span className="field-hint">Continuity metadata saved.</span>
+                )}
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      <ContextPackagePanel
+        key={`pkg-${project.id}`}
+        project={project}
+        conversationRepository={conversationRepository}
+        markRepository={markRepository}
+        refreshTrigger={ledgerRefreshTrigger}
+        onInsertComposer={onInsertComposer}
+      />
+
+      <DecisionLedgerPanel
+        key={`ledger-${project.id}`}
+        projectId={project.id}
+        repository={markRepository}
+        refreshTrigger={ledgerRefreshTrigger}
+        onLedgerChanged={onLibraryChanged}
+      />
+
       <ConversationLibrary
         key={project.id}
         projectId={project.id}
         repository={conversationRepository}
-        onLibraryChanged={onLibraryChanged}
+        markRepository={markRepository}
+        onLibraryChanged={() => {
+          setLedgerRefreshTrigger((n) => n + 1);
+          onLibraryChanged?.();
+        }}
+        onMarksChanged={() => {
+          setLedgerRefreshTrigger((n) => n + 1);
+          onLibraryChanged?.();
+        }}
       />
     </section>
   );

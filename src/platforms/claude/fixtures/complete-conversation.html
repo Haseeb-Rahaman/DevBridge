@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Continuity Protocol - Claude</title>
+  </head>
+  <body>
+    <header>
+      <button type="button" data-testid="chat-title-button">Continuity Protocol</button>
+    </header>
+    <main>
+      <div data-testid="user-message">
+        <div data-testid="file-thumbnail" data-attachment-name="decisions.json">decisions.json</div>
+        <div class="font-user-message">Review approved decisions from ChatGPT and Gemini.</div>
+        <button type="button" aria-label="Edit">Edit</button>
+      </div>
+      <div data-testid="assistant-message">
+        <div class="font-claude-message prose">
+          <p>I see both ChatGPT and Gemini history preserved chronologically.</p>
+          <button type="button" class="copy-code-button">Copy</button>
+        </div>
+        <div data-testid="message-actions">
+          <button type="button" aria-label="Retry">Retry</button>
+        </div>
+      </div>
+      <fieldset>
+        <div class="ProseMirror" contenteditable="true" role="textbox"></div>
+        <button type="button" aria-label="Send message">Send Message</button>
+      </fieldset>
+    </main>
+  </body>
+</html>

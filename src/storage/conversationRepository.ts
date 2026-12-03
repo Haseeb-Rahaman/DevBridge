@@ -14,6 +14,7 @@ import {
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DEFAULT_DB_NAME,
+  MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
   deleteByIndex,
@@ -277,7 +278,7 @@ export class IndexedDBConversationRepository implements ConversationRepository {
   async deleteConversation(conversationId: string): Promise<void> {
     const db = await this.getDb();
     const tx = db.transaction(
-      [CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE],
+      [CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE, MARKS_STORE],
       'readwrite',
     );
     const convStore = tx.objectStore(CONVERSATIONS_STORE);
@@ -290,6 +291,12 @@ export class IndexedDBConversationRepository implements ConversationRepository {
       throw new ConversationNotFoundError(conversationId);
     }
 
+    await deleteByIndex(
+      tx.objectStore(MARKS_STORE),
+      'by_conversationId',
+      conversationId,
+      'Failed to delete conversation decision marks.',
+    );
     await deleteByIndex(
       tx.objectStore(MESSAGES_STORE),
       'by_conversationId',

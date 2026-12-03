@@ -1,8 +1,8 @@
 import { FormEvent, useState } from 'react';
 import {
-  CaptureTabResult,
-  captureActiveChatGptTab,
-} from '../capture/chatgptCapture';
+  UnifiedCaptureTabResult,
+  captureActivePlatformTab,
+} from '../capture/platformBridge';
 import {
   CaptureDiffResult,
   DraftMessageInput,
@@ -19,10 +19,10 @@ import { parseManualTranscript } from '../domain/transcriptImport';
 import { ConversationRepository } from '../storage/conversationRepository';
 import { ProjectRepository } from '../storage/projectRepository';
 
-export type CaptureTabFn = () => Promise<CaptureTabResult>;
+export type CaptureTabFn = () => Promise<UnifiedCaptureTabResult>;
 
 interface CapturePreviewDraft {
-  sourceKind: 'chatgpt_tab' | 'manual_transcript';
+  sourceKind: 'active_tab' | 'manual_transcript';
   platform: PlatformId;
   title: string;
   sourceUrl?: string;
@@ -47,7 +47,7 @@ export function CapturePanel({
   defaultProjectId,
   projectRepository,
   conversationRepository,
-  onCaptureTab = () => captureActiveChatGptTab(),
+  onCaptureTab = () => captureActivePlatformTab(),
   onSaved,
   onClose,
 }: CapturePanelProps) {
@@ -95,7 +95,7 @@ export function CapturePanel({
       }
 
       setPreview({
-        sourceKind: 'chatgpt_tab',
+        sourceKind: 'active_tab',
         platform: outcome.platform,
         title: outcome.title,
         sourceUrl: outcome.sourceUrl,
@@ -418,7 +418,7 @@ export function CapturePanel({
                 setPasteError(null);
               }}
             >
-              Capture ChatGPT tab
+              Capture AI tab
             </button>
             <button
               type="button"
@@ -437,8 +437,8 @@ export function CapturePanel({
           {mode === 'tab' ? (
             <div className="capture-tab-pane">
               <p className="field-hint">
-                Reads the currently active ChatGPT browser tab only when you click below. Never
-                captures automatically, intercepts network traffic, or clicks Send.
+                Reads the currently active AI chat tab (ChatGPT, Gemini, or Claude) only when you
+                click below. Never captures automatically, intercepts network traffic, or clicks Send.
               </p>
 
               {tabFeedback && (
@@ -464,7 +464,9 @@ export function CapturePanel({
                   disabled={isInspecting}
                   onClick={() => void handleInspectActiveTab()}
                 >
-                  {isInspecting ? 'Inspecting tab...' : 'Inspect active ChatGPT tab'}
+                  {isInspecting
+                    ? 'Inspecting tab...'
+                    : 'Inspect active AI tab (ChatGPT / Gemini / Claude)'}
                 </button>
               </div>
             </div>

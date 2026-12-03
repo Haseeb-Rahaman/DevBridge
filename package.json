@@ -1,7 +1,7 @@
 {
   "name": "devbridge",
-  "version": "0.1.0",
-  "description": "Local-first platform that connects context across AI assistants and coding agents.",
+  "version": "1.0.0",
+  "description": "Local-first platform that connects full chronological conversation history and human-approved decisions across AI assistants and coding agents.",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "companion:help": "node --no-warnings companion/cli.mjs help",
+    "companion:serve": "node --no-warnings companion/cli.mjs serve"
   },
   "repository": {
     "type": "git",

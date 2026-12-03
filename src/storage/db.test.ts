@@ -3,6 +3,7 @@ import {
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DB_VERSION,
+  MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
   StorageError,
@@ -52,7 +53,7 @@ describe('IndexedDB v1 to v2 migration', () => {
     expect(v2Db.objectStoreNames.contains(MESSAGES_STORE)).toBe(true);
 
     const readTx = v2Db.transaction(
-      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE],
+      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE, MARKS_STORE],
       'readonly',
     );
     const projects = await requestToPromise(
@@ -69,9 +70,101 @@ describe('IndexedDB v1 to v2 migration', () => {
     expect(captureStore.indexNames.contains('by_conversationId')).toBe(true);
     const messageStore = readTx.objectStore(MESSAGES_STORE);
     expect(messageStore.indexNames.contains('by_conversationId')).toBe(true);
+    expect(v2Db.objectStoreNames.contains(MARKS_STORE)).toBe(true);
+    const marksStore = readTx.objectStore(MARKS_STORE);
+    expect(marksStore.indexNames.contains('by_projectId')).toBe(true);
+    expect(marksStore.indexNames.contains('by_conversationId')).toBe(true);
+    expect(marksStore.indexNames.contains('by_messageId')).toBe(true);
+    expect(marksStore.indexNames.contains('by_status')).toBe(true);
 
-    await transactionDone(readTx, 'Failed to verify v2 stores.');
+    await transactionDone(readTx, 'Failed to verify v2/v3 stores.');
     v2Db.close();
+  });
+
+  it('preserves existing v2 projects, conversations, captures, and messages when upgrading to v3', async () => {
+    const dbName = uniqueDbName('v2_to_v3');
+
+    const v2Db = await openDatabase(dbName, {
+      version: 2,
+      migrate: (db, oldVersion) => {
+        if (oldVersion < 1) {
+          const pStore = db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });
+          pStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+        }
+        if (oldVersion < 2) {
+          const convStore = db.createObjectStore(CONVERSATIONS_STORE, { keyPath: 'id' });
+          convStore.createIndex('by_projectId', 'projectId', { unique: false });
+          convStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+          const capStore = db.createObjectStore(CAPTURES_STORE, { keyPath: 'id' });
+          capStore.createIndex('by_projectId', 'projectId', { unique: false });
+          capStore.createIndex('by_conversationId', 'conversationId', { unique: false });
+          capStore.createIndex('by_capturedAt', 'capturedAt', { unique: false });
+          const msgStore = db.createObjectStore(MESSAGES_STORE, { keyPath: 'id' });
+          msgStore.createIndex('by_projectId', 'projectId', { unique: false });
+          msgStore.createIndex('by_conversationId', 'conversationId', { unique: false });
+        }
+      },
+    });
+
+    const seedTx = v2Db.transaction(
+      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE],
+      'readwrite',
+    );
+    await requestToPromise(
+      seedTx.objectStore(PROJECTS_STORE).add({
+        id: 'proj-v2',
+        name: 'Existing M2 Project',
+        brief: 'Survives v3 upgrade',
+        createdAt: '2026-12-03T10:00:00.000Z',
+        updatedAt: '2026-12-03T10:00:00.000Z',
+        schemaVersion: 1,
+      }),
+      'Failed to seed v2 project.',
+    );
+    await requestToPromise(
+      seedTx.objectStore(MESSAGES_STORE).add({
+        id: 'msg-v2',
+        projectId: 'proj-v2',
+        conversationId: 'conv-v2',
+        firstCaptureId: 'cap-v2',
+        platform: 'chatgpt',
+        order: 0,
+        role: 'assistant',
+        text: 'Original message stays immutable.',
+        contentHash: 'abc123',
+        capturedAt: '2026-12-03T10:01:00.000Z',
+        schemaVersion: 1,
+      }),
+      'Failed to seed v2 message.',
+    );
+    await transactionDone(seedTx, 'Failed to commit v2 seed.');
+    v2Db.close();
+
+    const v3Db = await openDatabase(dbName);
+    expect(v3Db.version).toBe(3);
+    expect(v3Db.objectStoreNames.contains(MARKS_STORE)).toBe(true);
+
+    const verifyTx = v3Db.transaction([PROJECTS_STORE, MESSAGES_STORE, MARKS_STORE], 'readonly');
+    const projects = await requestToPromise(
+      verifyTx.objectStore(PROJECTS_STORE).getAll(),
+      'Failed to read migrated v3 projects.',
+    );
+    const messages = await requestToPromise(
+      verifyTx.objectStore(MESSAGES_STORE).getAll(),
+      'Failed to read migrated v3 messages.',
+    );
+    const marks = await requestToPromise(
+      verifyTx.objectStore(MARKS_STORE).getAll(),
+      'Failed to read empty marks store.',
+    );
+    await transactionDone(verifyTx, 'Failed v3 verification transaction.');
+    v3Db.close();
+
+    expect(projects).toHaveLength(1);
+    expect(projects[0]?.name).toBe('Existing M2 Project');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.text).toBe('Original message stays immutable.');
+    expect(marks).toHaveLength(0);
   });
 
   it('aborts safely and preserves v1 data if migration throws an error', async () => {

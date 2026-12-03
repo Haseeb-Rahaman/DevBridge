@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "DevBridge",
-  "version": "0.1.0",
-  "description": "Local-first context bridge across AI assistants and coding agents.",
+  "version": "1.0.0",
+  "description": "Local-first cross-platform AI conversation continuity and human-approved decision ledger.",
   "action": {
     "default_popup": "index.html",
     "default_title": "DevBridge"

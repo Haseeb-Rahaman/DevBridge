@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BackupValidationError } from '../domain/backup';
 import { IndexedDBBackupRepository } from './backupRepository';
 import { IndexedDBConversationRepository } from './conversationRepository';
+import { IndexedDBMarkRepository } from './markRepository';
 import { IndexedDBProjectRepository } from './projectRepository';
 
 function uniqueDbName(label: string): string {
@@ -14,9 +15,10 @@ describe('IndexedDBBackupRepository', () => {
   function makeRepos(dbName: string) {
     const projectRepo = new IndexedDBProjectRepository(dbName);
     const convRepo = new IndexedDBConversationRepository(dbName);
+    const markRepo = new IndexedDBMarkRepository(dbName);
     const backupRepo = new IndexedDBBackupRepository(dbName);
-    closables.push(projectRepo, convRepo, backupRepo);
-    return { projectRepo, convRepo, backupRepo };
+    closables.push(projectRepo, convRepo, markRepo, backupRepo);
+    return { projectRepo, convRepo, markRepo, backupRepo };
   }
 
   afterEach(() => {
@@ -44,6 +46,16 @@ describe('IndexedDBBackupRepository', () => {
         { role: 'assistant', text: 'Looks solid.' },
       ],
     });
+    const convsSrc = await src.convRepo.listConversationsByProject(project.id);
+    const msgsSrc = await src.convRepo.getConversationMessages(convsSrc[0]!.id);
+    const mark = await src.markRepo.createMark({
+      projectId: project.id,
+      conversationId: convsSrc[0]!.id,
+      captureId: convsSrc[0]!.latestCaptureId,
+      messageId: msgsSrc[1]!.id,
+      kind: 'decision_candidate',
+    });
+    await src.markRepo.approveMark(mark.id, { userNote: 'Confirmed' });
 
     const exported = await src.backupRepo.exportBackup();
     const json = JSON.stringify(exported);
@@ -53,11 +65,13 @@ describe('IndexedDBBackupRepository', () => {
     expect(preview.preview.hasConflicts).toBe(false);
     expect(preview.preview.newProjectsCount).toBe(1);
     expect(preview.preview.newConversationsCount).toBe(1);
+    expect(preview.preview.incomingCounts.marks).toBe(1);
 
     await dst.backupRepo.applyRestore(preview.backup, 'skip');
 
     dst.projectRepo.close();
     dst.convRepo.close();
+    dst.markRepo.close();
     const reopened = makeRepos(targetDb);
 
     const projects = await reopened.projectRepo.listProjects();
@@ -68,6 +82,10 @@ describe('IndexedDBBackupRepository', () => {
     expect(convs[0]?.title).toBe('Design Review');
     const msgs = await reopened.convRepo.getConversationMessages(convs[0]!.id);
     expect(msgs).toHaveLength(2);
+    const marks = await reopened.markRepo.listMarksByProject(projects[0]!.id);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.status).toBe('approved');
+    expect(marks[0]?.userNote).toBe('Confirmed');
   });
 
   it('rejects malformed backup JSON without modifying existing stored data', async () => {

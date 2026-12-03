@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Project } from '../domain/project';
+import { Project, ProjectContinuityInput } from '../domain/project';
 import {
   BackupRepository,
   IndexedDBBackupRepository,
@@ -9,11 +9,16 @@ import {
   IndexedDBConversationRepository,
 } from '../storage/conversationRepository';
 import {
+  IndexedDBMarkRepository,
+  MarkRepository,
+} from '../storage/markRepository';
+import {
   IndexedDBProjectRepository,
   ProjectRepository,
 } from '../storage/projectRepository';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { CapturePanel, CaptureTabFn } from './CapturePanel';
+import { InsertComposerFn } from './ContextPackagePanel';
 import { CreateProjectForm } from './CreateProjectForm';
 import { ProjectDetail } from './ProjectDetail';
 import './App.css';
@@ -21,15 +26,19 @@ import './App.css';
 interface AppProps {
   repository?: ProjectRepository;
   conversationRepository?: ConversationRepository;
+  markRepository?: MarkRepository;
   backupRepository?: BackupRepository;
   onCaptureTab?: CaptureTabFn;
+  onInsertComposer?: InsertComposerFn;
 }
 
 export function App({
   repository: providedRepository,
   conversationRepository: providedConversationRepository,
+  markRepository: providedMarkRepository,
   backupRepository: providedBackupRepository,
   onCaptureTab,
+  onInsertComposer,
 }: AppProps) {
   const repository = useMemo(
     () => providedRepository ?? new IndexedDBProjectRepository(),
@@ -38,6 +47,10 @@ export function App({
   const conversationRepository = useMemo(
     () => providedConversationRepository ?? new IndexedDBConversationRepository(),
     [providedConversationRepository],
+  );
+  const markRepository = useMemo(
+    () => providedMarkRepository ?? new IndexedDBMarkRepository(),
+    [providedMarkRepository],
   );
   const backupRepository = useMemo(
     () => providedBackupRepository ?? new IndexedDBBackupRepository(),
@@ -118,6 +131,9 @@ export function App({
       if (!providedConversationRepository) {
         conversationRepository.close();
       }
+      if (!providedMarkRepository) {
+        markRepository.close();
+      }
       if (!providedBackupRepository) {
         backupRepository.close();
       }
@@ -125,8 +141,10 @@ export function App({
   }, [
     backupRepository,
     conversationRepository,
+    markRepository,
     providedBackupRepository,
     providedConversationRepository,
+    providedMarkRepository,
     providedRepository,
     repository,
   ]);
@@ -190,6 +208,46 @@ export function App({
     }
   }
 
+  async function handleSaveContinuity(
+    projectId: string,
+    input: ProjectContinuityInput,
+  ): Promise<boolean> {
+    if (!repository.updateProjectContinuity) return false;
+    setIsBusy(true);
+    setActionError(null);
+    try {
+      await repository.updateProjectContinuity(projectId, input);
+      const updatedList = await repository.listProjects();
+      setProjects(updatedList);
+      setSelectedId(projectId);
+      return true;
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Failed to save continuity metadata.',
+      );
+      return false;
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  function handleOpenFullTab() {
+    const chromeApi = (
+      globalThis as {
+        chrome?: {
+          tabs?: { create(opts: { url: string }): Promise<unknown> };
+          runtime?: { getURL(path: string): string };
+        };
+      }
+    ).chrome;
+    const url = chromeApi?.runtime?.getURL?.('index.html') ?? window.location.href;
+    if (chromeApi?.tabs?.create) {
+      void chromeApi.tabs.create({ url });
+    } else if (typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
   async function handleDelete(projectId: string): Promise<boolean> {
     setIsBusy(true);
     setActionError(null);
@@ -246,6 +304,15 @@ export function App({
             </button>
             <button
               type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={isBusy}
+              onClick={handleOpenFullTab}
+              title="Open DevBridge in a full browser tab"
+            >
+              Expand tab
+            </button>
+            <button
+              type="button"
               className="btn btn-primary"
               disabled={isBusy}
               onClick={() => {
@@ -296,6 +363,7 @@ export function App({
         <main className="main-single">
           <BackupRestorePanel
             repository={backupRepository}
+            markRepository={markRepository}
             onRestored={fetchProjects}
             onClose={() => setShowBackupPanel(false)}
           />
@@ -308,6 +376,20 @@ export function App({
               Create a project to store a brief and conversation library locally on this browser.
               All data stays on your device.
             </p>
+            <ol className="onboarding-steps">
+              <li>
+                <strong>1. Create a project:</strong> Group discussions across ChatGPT, Gemini,
+                Claude, and your IDE cleanly by repository or topic.
+              </li>
+              <li>
+                <strong>2. Capture &amp; curate:</strong> Save full conversations chronologically and
+                approve key decisions in the Decision ledger.
+              </li>
+              <li>
+                <strong>3. Transfer context:</strong> Build a continuity package (with full
+                history + approved decisions), copy, insert into composer, or download Markdown.
+              </li>
+            </ol>
             <button
               type="button"
               className="btn btn-primary"
@@ -389,11 +471,14 @@ export function App({
                 allProjects={projects}
                 isBusy={isBusy}
                 conversationRepository={conversationRepository}
+                markRepository={markRepository}
                 onLibraryChanged={() => {
                   void fetchProjects();
                 }}
                 onRename={handleRename}
                 onSaveBrief={handleSaveBrief}
+                onSaveContinuity={handleSaveContinuity}
+                onInsertComposer={onInsertComposer}
                 onDelete={handleDelete}
               />
             ) : null}

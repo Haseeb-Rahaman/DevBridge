@@ -1,15 +1,18 @@
 import {
   CreateProjectInput,
   Project,
+  ProjectContinuityInput,
   ProjectNotFoundError,
   createProjectRecord,
   renameProjectRecord,
   updateProjectBriefRecord,
+  updateProjectContinuityRecord,
 } from '../domain/project';
 import {
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DEFAULT_DB_NAME,
+  MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
   StorageError,
@@ -25,6 +28,7 @@ export interface ProjectRepository {
   createProject(input: CreateProjectInput): Promise<Project>;
   renameProject(id: string, newName: string): Promise<Project>;
   updateProjectBrief(id: string, newBrief: string): Promise<Project>;
+  updateProjectContinuity?(id: string, input: ProjectContinuityInput): Promise<Project>;
   deleteProject(id: string): Promise<void>;
   close(): void;
 }
@@ -152,10 +156,35 @@ export class IndexedDBProjectRepository implements ProjectRepository {
     return updated;
   }
 
+  async updateProjectContinuity(
+    id: string,
+    input: ProjectContinuityInput,
+  ): Promise<Project> {
+    const db = await this.getDb();
+    const tx = db.transaction(PROJECTS_STORE, 'readwrite');
+    const store = tx.objectStore(PROJECTS_STORE);
+
+    const current = await requestToPromise(
+      store.get(id) as IDBRequest<Project | undefined>,
+      'Failed to read project before updating continuity metadata.',
+    );
+    if (!current) {
+      throw new ProjectNotFoundError(id);
+    }
+
+    const updated = updateProjectContinuityRecord(current, input);
+    await requestToPromise(
+      store.put(updated),
+      'Failed to save project continuity metadata.',
+    );
+    await transactionDone(tx, 'Failed to commit project continuity update.');
+    return updated;
+  }
+
   async deleteProject(id: string): Promise<void> {
     const db = await this.getDb();
     const tx = db.transaction(
-      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE],
+      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE, MARKS_STORE],
       'readwrite',
     );
     const projectStore = tx.objectStore(PROJECTS_STORE);
@@ -168,6 +197,12 @@ export class IndexedDBProjectRepository implements ProjectRepository {
       throw new ProjectNotFoundError(id);
     }
 
+    await deleteByIndex(
+      tx.objectStore(MARKS_STORE),
+      'by_projectId',
+      id,
+      'Failed to delete project decision marks.',
+    );
     await deleteByIndex(
       tx.objectStore(MESSAGES_STORE),
       'by_projectId',
