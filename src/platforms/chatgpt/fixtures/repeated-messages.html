@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Repeated Prompts Test - ChatGPT</title>
+  </head>
+  <body>
+    <main>
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="system">
+          <div class="whitespace-pre-wrap">System context note</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="user">
+          <div class="whitespace-pre-wrap">continue</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-3">
+        <div data-message-author-role="assistant">
+          <div class="markdown">First continuation output.</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-4">
+        <div data-message-author-role="tool">
+          <div class="whitespace-pre-wrap">Tool trace output</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-5">
+        <div data-message-author-role="user">
+          <div class="whitespace-pre-wrap">continue</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-6">
+        <div data-message-author-role="assistant">
+          <div class="markdown">Second continuation output.</div>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

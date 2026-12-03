@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Streaming Example - ChatGPT</title>
+  </head>
+  <body>
+    <main>
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user">
+          <div class="whitespace-pre-wrap">Summarize the MV3 permissions trade-offs.</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant" data-is-streaming="true">
+          <div class="markdown result-streaming">Using activeTab avoids broad permanent host permissions...</div>
+        </div>
+      </article>
+      <form>
+        <button data-testid="stop-button" aria-label="Stop generating" type="button">
+          Stop
+        </button>
+      </form>
+    </main>
+  </body>
+</html>

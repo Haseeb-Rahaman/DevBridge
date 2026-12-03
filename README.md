@@ -13,9 +13,14 @@ Implemented:
 - JSON backup export and schema-validated restore with preview and explicit `skip` / `merge` / `overwrite` conflict resolution.
 
 Not yet implemented (upcoming milestones):
-- Manual conversation capture (M3).
+- Manual ChatGPT conversation capture (M3).
 - Decision & open-question curation ledger (M4).
-- Cross-assistant context package and Markdown IDE export (M5).
+- Context package, preview/copy, one tested composer-only insert adapter, and Markdown IDE export (M5).
+- Hardening, permission/network audit, and release documentation (M6).
+
+## Documentation
+
+Agent instructions live at [AGENTS.md](AGENTS.md). Reconciled architecture, specs, roadmap, open decisions, and historical baseline documents (`REQUIREMENTS.md`, `ANTIGRAVITY_START_PROMPT.md`) are under `docs/`.
 
 ## Local data & limitations
 

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>IndexedDB Schema Design - ChatGPT</title>
+  </head>
+  <body>
+    <nav aria-label="Chat history">
+      <a href="/c/674f1a2b-3c4d-5e6f-8a9b-0123456789ab" aria-current="page">
+        IndexedDB Schema Design
+      </a>
+    </nav>
+    <main>
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user" data-message-id="msg-u1">
+          <div class="whitespace-pre-wrap">How should we structure local persistence for DevBridge?</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant" data-message-id="msg-a1">
+          <div class="markdown prose">
+            <p>Use IndexedDB behind repository interfaces.</p>
+            <p>Keep capture snapshots append-only.</p>
+          </div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-3">
+        <div data-message-author-role="user" data-message-id="msg-u2">
+          <div class="whitespace-pre-wrap">What about message immutability?</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-4">
+        <div data-message-author-role="assistant" data-message-id="msg-a2">
+          <div class="markdown prose">Never overwrite historical captured messages; create new Message records on edits.</div>
+        </div>
+      </article>
+      <form>
+        <div id="prompt-textarea" contenteditable="true"></div>
+        <button data-testid="send-button" type="button" disabled>Send</button>
+      </form>
+    </main>
+  </body>
+</html>
