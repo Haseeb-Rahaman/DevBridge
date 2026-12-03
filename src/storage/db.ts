@@ -1,6 +1,17 @@
 export const DEFAULT_DB_NAME = 'devbridge_db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
+
 export const PROJECTS_STORE = 'projects';
+export const CONVERSATIONS_STORE = 'conversations';
+export const CAPTURES_STORE = 'captures';
+export const MESSAGES_STORE = 'messages';
+
+export const ALL_STORES = [
+  PROJECTS_STORE,
+  CONVERSATIONS_STORE,
+  CAPTURES_STORE,
+  MESSAGES_STORE,
+] as const;
 
 export class StorageError extends Error {
   override readonly cause?: unknown;
@@ -12,26 +23,85 @@ export class StorageError extends Error {
   }
 }
 
-export function openDatabase(dbName: string = DEFAULT_DB_NAME): Promise<IDBDatabase> {
+export function applySchemaMigration(db: IDBDatabase, oldVersion: number): void {
+  if (oldVersion < 1 && !db.objectStoreNames.contains(PROJECTS_STORE)) {
+    const projectsStore = db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });
+    projectsStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+  }
+
+  if (oldVersion < 2) {
+    if (!db.objectStoreNames.contains(CONVERSATIONS_STORE)) {
+      const conversationsStore = db.createObjectStore(CONVERSATIONS_STORE, {
+        keyPath: 'id',
+      });
+      conversationsStore.createIndex('by_projectId', 'projectId', { unique: false });
+      conversationsStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+    }
+
+    if (!db.objectStoreNames.contains(CAPTURES_STORE)) {
+      const capturesStore = db.createObjectStore(CAPTURES_STORE, { keyPath: 'id' });
+      capturesStore.createIndex('by_projectId', 'projectId', { unique: false });
+      capturesStore.createIndex('by_conversationId', 'conversationId', {
+        unique: false,
+      });
+      capturesStore.createIndex('by_capturedAt', 'capturedAt', { unique: false });
+    }
+
+    if (!db.objectStoreNames.contains(MESSAGES_STORE)) {
+      const messagesStore = db.createObjectStore(MESSAGES_STORE, { keyPath: 'id' });
+      messagesStore.createIndex('by_projectId', 'projectId', { unique: false });
+      messagesStore.createIndex('by_conversationId', 'conversationId', {
+        unique: false,
+      });
+    }
+  }
+}
+
+export interface OpenDatabaseOptions {
+  version?: number;
+  migrate?: (db: IDBDatabase, oldVersion: number) => void;
+}
+
+export function openDatabase(
+  dbName: string = DEFAULT_DB_NAME,
+  options: OpenDatabaseOptions = {},
+): Promise<IDBDatabase> {
   if (typeof globalThis.indexedDB === 'undefined') {
     return Promise.reject(
       new StorageError('IndexedDB is unavailable in this browser environment.'),
     );
   }
 
-  return new Promise((resolve, reject) => {
-    const request = globalThis.indexedDB.open(dbName, DB_VERSION);
+  const targetVersion = options.version ?? DB_VERSION;
+  const migrate = options.migrate ?? applySchemaMigration;
 
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
-        const store = db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });
-        store.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+  return new Promise((resolve, reject) => {
+    const request = globalThis.indexedDB.open(dbName, targetVersion);
+    let migrationFailure: StorageError | null = null;
+
+    request.onupgradeneeded = (event) => {
+      try {
+        migrate(request.result, event.oldVersion);
+      } catch (err) {
+        migrationFailure =
+          err instanceof StorageError
+            ? err
+            : new StorageError('Failed to migrate local DevBridge storage.', err);
+        try {
+          request.transaction?.abort();
+        } catch {
+          // Ignore abort errors if transaction already ended.
+        }
       }
     };
 
     request.onsuccess = () => {
       const db = request.result;
+      if (migrationFailure) {
+        db.close();
+        reject(migrationFailure);
+        return;
+      }
       db.onversionchange = () => {
         db.close();
       };
@@ -40,10 +110,11 @@ export function openDatabase(dbName: string = DEFAULT_DB_NAME): Promise<IDBDatab
 
     request.onerror = () => {
       reject(
-        new StorageError(
-          'Failed to open local DevBridge storage.',
-          request.error,
-        ),
+        migrationFailure ??
+          new StorageError(
+            'Failed to open local DevBridge storage.',
+            request.error,
+          ),
       );
     };
 
@@ -74,4 +145,20 @@ export function transactionDone(
     tx.onabort = () =>
       reject(new StorageError(errorMessage, tx.error ?? new Error('Transaction aborted')));
   });
+}
+
+export async function deleteByIndex(
+  store: IDBObjectStore,
+  indexName: string,
+  key: IDBValidKey,
+  errorMessage: string,
+): Promise<void> {
+  const index = store.index(indexName);
+  const matchingKeys = await requestToPromise(
+    index.getAllKeys(key),
+    errorMessage,
+  );
+  for (const itemKey of matchingKeys) {
+    await requestToPromise(store.delete(itemKey), errorMessage);
+  }
 }

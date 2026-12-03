@@ -7,9 +7,13 @@ import {
   updateProjectBriefRecord,
 } from '../domain/project';
 import {
+  CAPTURES_STORE,
+  CONVERSATIONS_STORE,
   DEFAULT_DB_NAME,
+  MESSAGES_STORE,
   PROJECTS_STORE,
   StorageError,
+  deleteByIndex,
   openDatabase,
   requestToPromise,
   transactionDone,
@@ -150,19 +154,40 @@ export class IndexedDBProjectRepository implements ProjectRepository {
 
   async deleteProject(id: string): Promise<void> {
     const db = await this.getDb();
-    const tx = db.transaction(PROJECTS_STORE, 'readwrite');
-    const store = tx.objectStore(PROJECTS_STORE);
+    const tx = db.transaction(
+      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE],
+      'readwrite',
+    );
+    const projectStore = tx.objectStore(PROJECTS_STORE);
 
     const current = await requestToPromise(
-      store.get(id) as IDBRequest<Project | undefined>,
+      projectStore.get(id) as IDBRequest<Project | undefined>,
       'Failed to look up project before deletion.',
     );
     if (!current) {
       throw new ProjectNotFoundError(id);
     }
 
+    await deleteByIndex(
+      tx.objectStore(MESSAGES_STORE),
+      'by_projectId',
+      id,
+      'Failed to delete project messages.',
+    );
+    await deleteByIndex(
+      tx.objectStore(CAPTURES_STORE),
+      'by_projectId',
+      id,
+      'Failed to delete project captures.',
+    );
+    await deleteByIndex(
+      tx.objectStore(CONVERSATIONS_STORE),
+      'by_projectId',
+      id,
+      'Failed to delete project conversations.',
+    );
     await requestToPromise(
-      store.delete(id),
+      projectStore.delete(id),
       'Failed to delete project from local storage.',
     );
     await transactionDone(tx, 'Failed to commit project deletion.');
