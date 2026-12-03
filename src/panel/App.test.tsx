@@ -291,4 +291,122 @@ describe('App project management workflow', () => {
     expect(screen.getByLabelText('Project brief')).toHaveValue('Original local brief');
     expect(await screen.findByText('Imported Discussion')).toBeInTheDocument();
   });
+
+  it('refuses streaming ChatGPT capture, previews partial capture with new project creation, and deduplicates repeats', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('capture_ui');
+    const { projectRepo, convRepo, backupRepo } = makeRepos(dbName);
+
+    let mode: 'streaming' | 'partial' = 'streaming';
+    const mockCaptureTab = async () => {
+      if (mode === 'streaming') {
+        return {
+          kind: 'streaming' as const,
+          reason: 'ChatGPT is still generating a response.',
+        };
+      }
+      return {
+        kind: 'extracted' as const,
+        platform: 'chatgpt' as const,
+        extractorVersion: 'm3-multi-1' as const,
+        strategy: 'guest_transcript' as const,
+        title: 'Live Capture Thread',
+        sourceUrl: 'https://chatgpt.com/c/live-123',
+        externalId: 'live-123',
+        status: 'partial' as const,
+        partialReason: 'Earlier turns appear unloaded.',
+        extractedAt: '2026-12-03T18:00:00.000Z',
+        messages: [
+          { order: 0, role: 'user' as const, text: 'How should we handle M3?' },
+          { order: 1, role: 'assistant' as const, text: 'Keep DB_VERSION = 2.' },
+        ],
+      };
+    };
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        backupRepository={backupRepo}
+        onCaptureTab={mockCaptureTab}
+      />,
+    );
+
+    expect(await screen.findByText('No projects yet')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Capture / Import' }));
+
+    // Streaming refusal saves nothing.
+    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+    expect(
+      await screen.findByText('ChatGPT is still generating a response.'),
+    ).toBeInTheDocument();
+    expect(await projectRepo.listProjects()).toHaveLength(0);
+
+    // Partial capture shows warning, creates a new project inline, and saves on explicit confirmation.
+    mode = 'partial';
+    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+
+    expect(await screen.findByText('Partial capture')).toBeInTheDocument();
+    expect(screen.getByText('Earlier turns appear unloaded.')).toBeInTheDocument();
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('New project name'), 'M3 Live Project');
+    await user.click(screen.getByRole('button', { name: 'Confirm & save to project' }));
+
+    expect(await screen.findByText(/Saved initial capture with 2 messages/i)).toBeInTheDocument();
+
+    // Repeat capture into the created project yields 0 duplicates.
+    await user.click(screen.getByRole('button', { name: 'Capture another' }));
+    await user.click(screen.getByRole('button', { name: 'Inspect active ChatGPT tab' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm & save to project' }));
+
+    expect(
+      await screen.findByText(/Repeated capture matches existing snapshot/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View in project' }));
+    expect(await screen.findByRole('heading', { name: 'M3 Live Project' })).toBeInTheDocument();
+    expect(await screen.findByText('Live Capture Thread')).toBeInTheDocument();
+  });
+
+  it('imports a manual pasted transcript via preview and explicit confirmation', async () => {
+    const user = userEvent.setup();
+    const dbName = uniqueDbName('paste_ui');
+    const { projectRepo, convRepo, backupRepo } = makeRepos(dbName);
+
+    await projectRepo.createProject({ name: 'Paste Target' });
+
+    render(
+      <App
+        repository={projectRepo}
+        conversationRepository={convRepo}
+        backupRepository={backupRepo}
+      />,
+    );
+
+    await screen.findByRole('heading', { name: 'Paste Target' });
+    await user.click(screen.getByRole('button', { name: 'Capture / Import' }));
+    await user.click(screen.getByRole('tab', { name: 'Paste transcript' }));
+
+    await user.click(screen.getByRole('button', { name: 'Preview transcript' }));
+    expect(
+      await screen.findByText(/Paste a conversation transcript before previewing/i),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Source platform'), 'claude');
+    await user.type(screen.getByLabelText('Title (optional)'), 'Claude Architecture Notes');
+    await user.type(
+      screen.getByLabelText('Transcript'),
+      'You: Should we use SQLite yet?\nClaude: No, stay on IndexedDB v2 for v0.1.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Preview transcript' }));
+
+    expect(await screen.findByText('Claude')).toBeInTheDocument();
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm & save to project' }));
+
+    expect(await screen.findByText(/Saved to .Paste Target./i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View in project' }));
+    expect(await screen.findByText('Claude Architecture Notes')).toBeInTheDocument();
+  });
 });

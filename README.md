@@ -1,19 +1,18 @@
-# DevBridge (v0.1 — M2 Conversation Library & Storage Foundation)
+# DevBridge (v0.1 — M3 Manual Capture & Transcript Import)
 
 DevBridge is a local-first browser extension (Manifest V3) that connects context across AI assistants and coding agents.
 
-## Current status (Milestone 2)
+## Current status (Milestone 3)
 
 Implemented:
-- Manifest V3 extension UI (`public/manifest.json` with zero extra permissions in M1–M2).
+- Manifest V3 popup UI (`public/manifest.json` with `"permissions": ["activeTab", "scripting"]`, zero permanent `host_permissions`, no background service worker).
 - Local-first project management: create, view, rename, edit brief, and delete projects (cascading to project conversations, captures, and messages) with explicit confirmation.
-- IndexedDB schema v2 (`devbridge_db`) with safe v1 -> v2 migration (`projects`, `conversations`, `captures`, `messages` stores).
-- Conversation, capture snapshot, and immutable message domain models with SHA-256 content hashing and repeated-capture deduplication.
-- Project-scoped Conversation Library UI and snapshot viewer.
-- JSON backup export and schema-validated restore with preview and explicit `skip` / `merge` / `overwrite` conflict resolution.
+- IndexedDB schema v2 (`devbridge_db`) with safe `v1 -> v2` migration (`projects`, `conversations`, `captures`, `messages` stores), immutable messages, and SHA-256 deduplication.
+- Project-scoped Conversation Library UI and JSON backup/restore (`skip` / `merge` / `overwrite`).
+- Manual ChatGPT active-tab DOM capture (multi-strategy read-only extractor, streaming refusal, `partial` detection, preview & confirmation) and manual Paste Transcript fallback (`ChatGPT`, `Claude`, `Gemini`, `Other`).
+  - *Note:* Live Guest/Octane DOM extraction is verified; authenticated ChatGPT DOM selectors still require live-account verification in your browser.
 
 Not yet implemented (upcoming milestones):
-- Manual ChatGPT conversation capture (M3).
 - Decision & open-question curation ledger (M4).
 - Context package, preview/copy, one tested composer-only insert adapter, and Markdown IDE export (M5).
 - Hardening, permission/network audit, and release documentation (M6).

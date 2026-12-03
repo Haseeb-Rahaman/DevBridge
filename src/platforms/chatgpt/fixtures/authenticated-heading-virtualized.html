@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Authenticated Heuristic Fixture - ChatGPT</title>
+  </head>
+  <body>
+    <main>
+      <!-- Modeled on observed authenticated DOM clues: main h4 speaker labels, data-conversation-role="user", and virtualized wrapper -->
+      <div data-virtualized-turn-content=""></div>
+      <div class="flex flex-col eQ550zsq gap-3">
+        <div class="BQZwFn7g">
+          <h4 data-conversation-role="user">You said:</h4>
+        </div>
+        <div>Should we include an inline Markdown heading test?</div>
+      </div>
+      <div class="flex flex-col eQ550zsq gap-3">
+        <div class="">
+          <h4>ChatGPT said:</h4>
+        </div>
+        <div>
+          <p>Yes, ensure Markdown subheadings inside replies are not treated as turns.</p>
+          <h4>Nested Subheading Inside Reply</h4>
+          <p>This belongs to the same assistant message.</p>
+        </div>
+        <button type="button">Copy</button>
+      </div>
+    </main>
+  </body>
+</html>

@@ -81,10 +81,7 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 - **Status:** `OPEN`.
 
 ## OD-15 Manual selection / paste-a-transcript fallbacks
-- **Why:** Claude R2 proposed paste-a-transcript (`CAP-09`) and manual selection (`CAP-10`) as fallbacks; neither is in the `REQUIREMENTS.md` M1–M6 baseline.
-- **Options:** (a) Defer until M3 ChatGPT spike reveals whether a fallback is needed; (b) add paste-a-transcript in M3/M6.
-- **Rec [REC]:** Decide after ChatGPT spike (`VT-02`).
-- **Status:** `OPEN`.
+- **Status:** **Resolved for M3.** Deterministic Paste Transcript fallback (`src/domain/transcriptImport.ts`) implemented alongside ChatGPT DOM capture; partial-thread manual message selection remains deferred.
 
 ## OD-16 Fork vs build independently
 - **Why:** Historical R3 check before coding. M1 and M2 have already been built independently from scratch.
@@ -114,14 +111,9 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 ### New Open Decisions Identified During M1–M2 Reconciliation
 
 ## OD-21 M3 extension surface, permissions, and `CaptureSnapshot` schema
-- **Why:** M1–M2 currently use `action.default_popup` with `"permissions": []` and no background service worker.
-- **M3 Spike Findings (`docs/M3_CHATGPT_SPIKE_REPORT.md`):**
-  1. **Surface:** Existing `action.default_popup` works without `sidePanel` or a background service worker (popup closes on blur, so extraction runs on popup action).
-  2. **Permissions:** `"permissions": ["activeTab", "scripting"]` with **zero permanent `host_permissions`** is sufficient for user-triggered ChatGPT DOM extraction.
-  3. **Schema:** Existing `DB_VERSION = 2` `CaptureSnapshot` already supports M3 captures; adding `extractorVersion` / `partialReason` (`DB_VERSION = 3`) is optional.
-- **Status:** `OPEN` (**Blocks M3 implementation; requires owner approval of `activeTab` + `scripting` and schema choice**).
+- **Status:** **Resolved by owner for M3.** Popup (`action.default_popup`), `"permissions": ["activeTab", "scripting"]`, zero permanent `host_permissions`, no service worker or `sidePanel`, and `DB_VERSION = 2` retained.
 
-## OD-22 M4 `Mark` schema and evidence anchoring (`DB_VERSION = 3` or `4`)
+## OD-22 M4 `Mark` schema and evidence anchoring (`DB_VERSION = 3`)
 - **Why:** `REQUIREMENTS.md` §2 defines marks (`Decision candidate`, `Open question`), states (`proposed | approved | rejected | superseded`), `approvedAt`, optional `userNote`, and supersession (`supersededBy`). Because M2 `Message` rows are immutable, `messageId` remains stable, and `[REC]` adding `textSnapshot` + `contentHash` + `captureId` + `conversationId` provides extra integrity protection across future migrations/exports.
 - **Question:** Approve exact `Mark` schema fields (including whether to store `textSnapshot` + `contentHash` alongside `messageId`) before M4 starts.
 - **Status:** `OPEN` (**Blocks M4**).

@@ -13,6 +13,7 @@ import {
   ProjectRepository,
 } from '../storage/projectRepository';
 import { BackupRestorePanel } from './BackupRestorePanel';
+import { CapturePanel, CaptureTabFn } from './CapturePanel';
 import { CreateProjectForm } from './CreateProjectForm';
 import { ProjectDetail } from './ProjectDetail';
 import './App.css';
@@ -21,12 +22,14 @@ interface AppProps {
   repository?: ProjectRepository;
   conversationRepository?: ConversationRepository;
   backupRepository?: BackupRepository;
+  onCaptureTab?: CaptureTabFn;
 }
 
 export function App({
   repository: providedRepository,
   conversationRepository: providedConversationRepository,
   backupRepository: providedBackupRepository,
+  onCaptureTab,
 }: AppProps) {
   const repository = useMemo(
     () => providedRepository ?? new IndexedDBProjectRepository(),
@@ -47,6 +50,7 @@ export function App({
   const [isBusy, setIsBusy] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showBackupPanel, setShowBackupPanel] = useState(false);
+  const [showCapturePanel, setShowCapturePanel] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -221,6 +225,20 @@ export function App({
               onClick={() => {
                 setActionError(null);
                 setShowCreateForm(false);
+                setShowBackupPanel(false);
+                setShowCapturePanel((prev) => !prev);
+              }}
+            >
+              {showCapturePanel ? 'Projects' : 'Capture / Import'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={isBusy}
+              onClick={() => {
+                setActionError(null);
+                setShowCreateForm(false);
+                setShowCapturePanel(false);
                 setShowBackupPanel((prev) => !prev);
               }}
             >
@@ -233,6 +251,7 @@ export function App({
               onClick={() => {
                 setActionError(null);
                 setShowBackupPanel(false);
+                setShowCapturePanel(false);
                 setShowCreateForm(true);
               }}
             >
@@ -257,6 +276,21 @@ export function App({
           <div className="card empty-state">
             <p>Loading local projects...</p>
           </div>
+        </main>
+      ) : showCapturePanel ? (
+        <main className="main-single">
+          <CapturePanel
+            projects={projects}
+            defaultProjectId={selectedId}
+            projectRepository={repository}
+            conversationRepository={conversationRepository}
+            onCaptureTab={onCaptureTab}
+            onSaved={async (targetProjectId) => {
+              await fetchProjects();
+              setSelectedId(targetProjectId);
+            }}
+            onClose={() => setShowCapturePanel(false)}
+          />
         </main>
       ) : showBackupPanel ? (
         <main className="main-single">
