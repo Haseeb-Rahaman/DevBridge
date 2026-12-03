@@ -20,6 +20,7 @@ interface ConversationLibraryProps {
   projectId: string;
   repository: ConversationRepository;
   markRepository?: MarkRepository;
+  refreshTrigger?: number;
   onLibraryChanged?: () => void;
   onMarksChanged?: () => void;
 }
@@ -39,6 +40,7 @@ export function ConversationLibrary({
   projectId,
   repository,
   markRepository,
+  refreshTrigger = 0,
   onLibraryChanged,
   onMarksChanged,
 }: ConversationLibraryProps) {
@@ -94,6 +96,22 @@ export function ConversationLibrary({
       cancelled = true;
     };
   }, [projectId, repository]);
+
+  useEffect(() => {
+    if (!markRepository || !selectedConversation) return;
+    let cancelled = false;
+    void markRepository
+      .listMarksByConversation(selectedConversation.id)
+      .then((marksList) => {
+        if (!cancelled) {
+          setConversationMarks(marksList);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [markRepository, refreshTrigger, selectedConversation]);
 
   async function handleRetry() {
     setIsLoading(true);

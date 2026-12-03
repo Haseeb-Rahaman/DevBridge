@@ -120,4 +120,39 @@ describe('unified multi-platform activeTab bridge', () => {
     const inserted = await insertIntoActivePlatformComposer('Hello Gemini', 'gemini', insertBridge);
     expect(inserted.ok).toBe(true);
   });
+
+  it('omits args property on chrome.scripting.executeScript when args are undefined (Chrome WebIDL safety)', async () => {
+    const seenInjections: Array<Record<string, unknown>> = [];
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: {
+        query: async () => [{ id: 10 }],
+      },
+      scripting: {
+        executeScript: async (injection: Record<string, unknown>) => {
+          seenInjections.push(injection);
+          if (seenInjections.length === 1) {
+            return [{ result: 'https://chatgpt.com/c/10' }];
+          }
+          return [
+            {
+              result: {
+                kind: 'no_conversation',
+                reason: 'No messages',
+              },
+            },
+          ];
+        },
+      },
+    };
+
+    try {
+      await captureActivePlatformTab();
+      expect(seenInjections).toHaveLength(2);
+      expect(Object.prototype.hasOwnProperty.call(seenInjections[0], 'args')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(seenInjections[1], 'args')).toBe(false);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    }
+  });
 });

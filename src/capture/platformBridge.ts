@@ -97,11 +97,12 @@ export function createDefaultPlatformBridge(): PlatformScriptingBridge {
       if (!chromeApi?.scripting?.executeScript) {
         throw new Error('Chrome scripting API is unavailable.');
       }
-      const results = await chromeApi.scripting.executeScript({
-        target: { tabId },
-        func,
-        args,
-      });
+      // Chrome WebIDL rejects { args: undefined }; only include the args key when defined.
+      const injection =
+        args !== undefined
+          ? { target: { tabId }, func, args }
+          : { target: { tabId }, func };
+      const results = await chromeApi.scripting.executeScript(injection);
       return results[0]?.result;
     },
   };

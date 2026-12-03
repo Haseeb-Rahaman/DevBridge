@@ -360,7 +360,10 @@ export function ProjectDetail({
         projectId={project.id}
         repository={markRepository}
         refreshTrigger={ledgerRefreshTrigger}
-        onLedgerChanged={onLibraryChanged}
+        onLedgerChanged={() => {
+          setLedgerRefreshTrigger((n) => n + 1);
+          onLibraryChanged?.();
+        }}
       />
 
       <ConversationLibrary
@@ -368,6 +371,7 @@ export function ProjectDetail({
         projectId={project.id}
         repository={conversationRepository}
         markRepository={markRepository}
+        refreshTrigger={ledgerRefreshTrigger}
         onLibraryChanged={() => {
           setLedgerRefreshTrigger((n) => n + 1);
           onLibraryChanged?.();

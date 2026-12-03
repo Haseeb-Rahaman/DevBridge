@@ -593,5 +593,14 @@ describe('App project management workflow', () => {
     expect(
       await screen.findByText(/Gemini composer was not found on active tab/i),
     ).toBeInTheDocument();
+
+    // Live reactivity: approving the agent proposal updates Decision ledger badge AND open ContextPackagePanel immediately.
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved decision with UTC timestamp.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect((previewBox as HTMLTextAreaElement).value).toContain(
+        'Add --read-only flag support in Antigravity MCP.',
+      );
+    });
   });
 });

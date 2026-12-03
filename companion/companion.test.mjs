@@ -1,7 +1,8 @@
 /* global fetch */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHardenedBridgeServer } from './bridgeServer.mjs';
 import { createMcpHandler } from './mcpServer.mjs';
@@ -377,5 +378,66 @@ describe('M7 Local Companion Store, MCP Server & Hardened Bridge', () => {
     const propsBody = await propsRes.json();
     expect(propsBody.proposals).toHaveLength(1);
     expect(propsBody.proposals[0].proposedBy).toBe('claude-code');
+  });
+
+  it('executes companion CLI sync, print-config, and live stdio JSON-RPC framing cleanly with zero stdout leaks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'devbridge-cli-'));
+    tempDirs.push(dir);
+    const dbPath = join(dir, 'cli.sqlite');
+    const backupPath = join(dir, 'backup.json');
+    const cliPath = resolve('companion', 'cli.mjs');
+
+    writeFileSync(backupPath, JSON.stringify(makeSampleBackup()), 'utf8');
+
+    const syncRun = spawnSync('node', ['--no-warnings', cliPath, 'sync', backupPath, '--db', dbPath], {
+      encoding: 'utf8',
+    });
+    expect(syncRun.status).toBe(0);
+    expect(syncRun.stdout).toContain('Synced DevBridge snapshot');
+
+    const cfgRun = spawnSync(
+      'node',
+      ['--no-warnings', cliPath, 'print-config', '--client', 'codex', '--project', 'proj-alpha', '--read-only'],
+      { encoding: 'utf8' },
+    );
+    expect(cfgRun.status).toBe(0);
+    expect(cfgRun.stdout).toContain('[mcp_servers.devbridge]');
+    expect(cfgRun.stdout).toContain('--read-only');
+
+    const rpcInput = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+      JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'devbridge_get_project_context', arguments: { projectId: 'proj-alpha' } },
+      }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'devbridge_get_project_context', arguments: { projectId: 'proj-beta' } },
+      }),
+    ].join('\n') + '\n';
+
+    const mcpRun = spawnSync(
+      'node',
+      ['--no-warnings', cliPath, 'mcp', '--db', dbPath, '--project', 'proj-alpha'],
+      { input: rpcInput, encoding: 'utf8' },
+    );
+    expect(mcpRun.status).toBe(0);
+
+    // Every stdout line MUST be valid JSON-RPC 2.0 (diagnostics strictly on stderr).
+    const outLines = mcpRun.stdout
+      .trim()
+      .split(/\r?\n/)
+      .filter((l) => l.length > 0);
+    expect(outLines).toHaveLength(4);
+    const parsedFrames = outLines.map((line) => JSON.parse(line));
+    expect(parsedFrames[0]?.result?.serverInfo?.name).toBe('devbridge-mcp');
+    expect(parsedFrames[2]?.result?.isError).toBeUndefined();
+    expect(parsedFrames[3]?.result?.isError).toBe(true);
+    expect(mcpRun.stderr).toContain('[devbridge-mcp] Ready on stdio');
   });
 });
