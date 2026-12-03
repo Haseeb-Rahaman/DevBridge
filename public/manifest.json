@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "DevBridge",
+  "version": "0.1.0",
+  "description": "Local-first context bridge across AI assistants and coding agents.",
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "DevBridge"
+  },
+  "permissions": []
+}
