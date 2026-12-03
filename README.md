@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/icons/logo.png" alt="DevBridge Logo" width="110" />
+</p>
+
 # DevBridge (`v1.0.0`)
 
 **A local-first, privacy-oriented, cross-platform AI conversation continuity and human-approved decision platform.**

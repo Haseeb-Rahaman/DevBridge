@@ -270,9 +270,18 @@ export function App({
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div>
-          <h1>DevBridge</h1>
-          <p className="subtitle">Save &amp; continue AI chats across ChatGPT, Gemini &amp; Claude</p>
+        <div className="brand-block">
+          <img
+            src="./icons/logo.png"
+            alt="DevBridge logo"
+            className="brand-logo"
+            width={36}
+            height={36}
+          />
+          <div>
+            <h1>DevBridge</h1>
+            <p className="subtitle">Save &amp; continue AI chats across ChatGPT, Gemini &amp; Claude</p>
+          </div>
         </div>
         {!isLoading && !loadError && (
           <div className="header-actions">

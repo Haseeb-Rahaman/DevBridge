@@ -1239,6 +1239,17 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-logo {
+  flex-shrink: 0;
+  border-radius: 6px;
+}
+
 .advanced-drawer {
   border: 2px solid #0f172a;
   border-radius: 6px;
