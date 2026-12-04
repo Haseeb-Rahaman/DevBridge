@@ -150,12 +150,17 @@ export function extractGeminiFromDocument(
     const cloned = sourceNode.cloneNode(true) as Element;
     const chromeSelectors = [
       'button',
+      'svg',
       'nav',
       'mat-icon',
       '[role="toolbar"]',
       '.response-footer',
       '.action-buttons',
       '.copy-button',
+      'model-thoughts',
+      '[data-test-id*="thought"]',
+      '.thoughts-container',
+      '.thoughts-wrapper',
       '.sr-only',
     ];
     for (const sel of chromeSelectors) {
@@ -163,13 +168,89 @@ export function extractGeminiFromDocument(
         el.remove();
       }
     }
+    for (const details of Array.from(cloned.querySelectorAll('details'))) {
+      const summaryText = (details.querySelector('summary')?.textContent ?? '').trim();
+      if (/^(?:thought|thinking|show thinking|reasoning)\b/i.test(summaryText)) {
+        details.remove();
+      }
+    }
 
-    // Preserve block breaks nicely when reading detached cloned elements.
+    const codePlaceholders: Array<{ token: string; rendered: string }> = [];
+    for (const pre of Array.from(cloned.querySelectorAll('pre'))) {
+      const codeEl = pre.querySelector('code');
+      const rawCode = (codeEl?.textContent ?? pre.textContent ?? '')
+        .replace(/\r\n/g, '\n')
+        .replace(/^\n+|\n+$/g, '');
+      const lang =
+        codeEl?.getAttribute('data-code-language')?.trim() ||
+        codeEl?.className?.match(/language-([a-zA-Z0-9_-]+)/)?.[1] ||
+        '';
+      const prevSibling = pre.previousElementSibling;
+      if (
+        prevSibling &&
+        !prevSibling.querySelector('pre, code, p, ul, ol, table') &&
+        (prevSibling.textContent ?? '').trim().length <= 24 &&
+        (/^(?:bash|sh|python|py|cpp|c\+\+|c|js|javascript|ts|typescript|json|html|css|markdown|md|plain text|text|yaml|sql)$/i.test(
+          (prevSibling.textContent ?? '').trim(),
+        ) ||
+          (lang && (prevSibling.textContent ?? '').trim().toLowerCase() === lang.toLowerCase()))
+      ) {
+        prevSibling.remove();
+      }
+      const token = `__DEVBRIDGE_GEMINI_CODE_${codePlaceholders.length}__`;
+      codePlaceholders.push({
+        token,
+        rendered: `\n\`\`\`${lang}\n${rawCode}\n\`\`\`\n`,
+      });
+      pre.textContent = `\n${token}\n`;
+    }
+
     for (const br of Array.from(cloned.querySelectorAll('br'))) {
       br.replaceWith('\n');
     }
-    for (const block of Array.from(cloned.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre'))) {
-      block.append('\n');
+    for (const hr of Array.from(cloned.querySelectorAll('hr'))) {
+      hr.replaceWith('\n\n---\n\n');
+    }
+    for (const table of Array.from(cloned.querySelectorAll('table'))) {
+      const rows = Array.from(table.querySelectorAll('tr'));
+      const rowLines = rows
+        .map((tr) => {
+          const cells = Array.from(tr.children).filter((c) => {
+            const t = c.tagName.toLowerCase();
+            return t === 'th' || t === 'td';
+          });
+          return cells
+            .map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())
+            .join(' | ');
+        })
+        .filter((line) => line.length > 0);
+      table.replaceWith(`\n\n${rowLines.join('\n')}\n\n`);
+    }
+    for (const listEl of Array.from(cloned.querySelectorAll('ul, ol'))) {
+      for (const child of Array.from(listEl.childNodes)) {
+        if (child.nodeType === 3 && !(child.textContent ?? '').trim()) {
+          child.remove();
+        }
+      }
+      const isOrdered = listEl.tagName.toLowerCase() === 'ol';
+      const items = Array.from(listEl.children).filter((c) => c.tagName.toLowerCase() === 'li');
+      items.forEach((li, index) => {
+        const innerText = (li.textContent ?? '').trim();
+        if (innerText && !/^(?:\d+[.)]|[-*•])\s/.test(innerText)) {
+          li.prepend(isOrdered ? `${index + 1}. ` : '- ');
+        }
+        li.append('\n');
+      });
+      listEl.prepend('\n');
+      listEl.append('\n');
+    }
+    for (const block of Array.from(cloned.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote'))) {
+      if (block.closest('li')) {
+        block.append('\n');
+      } else {
+        block.prepend('\n\n');
+        block.append('\n\n');
+      }
     }
 
     const attachmentChips = Array.from(
@@ -179,7 +260,11 @@ export function extractGeminiFromDocument(
       .filter((label) => label.length > 0)
       .map((label) => `[Attachment: ${label}]`);
 
-    const body = clean(cloned.textContent ?? '');
+    let body = clean(cloned.textContent ?? '');
+    for (const { token, rendered } of codePlaceholders) {
+      body = body.replace(token, `\n${rendered.trim()}\n`);
+    }
+    body = clean(body);
     if (attachmentChips.length > 0 && body) {
       return `${attachmentChips.join('\n')}\n${body}`;
     }

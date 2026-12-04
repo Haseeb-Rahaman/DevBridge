@@ -30,6 +30,7 @@ import {
 } from './project';
 import {
   ProjectFile,
+  SAFE_BINARY_DATA_URL_REGEX,
   isValidProjectFileSource,
   normalizeProjectFileContent,
   normalizeProjectFileName,
@@ -270,6 +271,7 @@ function validateConversationRecord(
     latestCaptureId: raw.latestCaptureId,
     messageCount: raw.messageCount,
     contentFingerprint: raw.contentFingerprint,
+    excludedFromContext: raw.excludedFromContext === true ? true : undefined,
     schemaVersion: raw.schemaVersion,
   };
 }
@@ -620,6 +622,14 @@ function validateProjectFileRecord(
     throw new BackupValidationError(`File "${raw.id}" has an invalid schemaVersion.`);
   }
   const normalizedContent = normalizeProjectFileContent(raw.content);
+  const encoding = raw.encoding === 'data_url' ? 'data_url' : 'utf8';
+  let dataUrl: string | undefined;
+  if (encoding === 'data_url') {
+    if (typeof raw.dataUrl !== 'string' || !SAFE_BINARY_DATA_URL_REGEX.test(raw.dataUrl)) {
+      throw new BackupValidationError(`File "${raw.id}" has an invalid or unsafe binary dataUrl.`);
+    }
+    dataUrl = raw.dataUrl;
+  }
   const sizeBytes =
     typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) && raw.sizeBytes >= 0
       ? raw.sizeBytes
@@ -632,6 +642,8 @@ function validateProjectFileRecord(
       typeof raw.mimeType === 'string' && raw.mimeType.trim()
         ? raw.mimeType.trim()
         : 'text/plain',
+    encoding,
+    dataUrl,
     content: normalizedContent,
     contentHash: raw.contentHash,
     sizeBytes,

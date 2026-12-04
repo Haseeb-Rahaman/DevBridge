@@ -25,6 +25,7 @@ import { BackupRestorePanel } from './BackupRestorePanel';
 import { CapturePanel, CaptureTabFn } from './CapturePanel';
 import { InsertComposerFn } from './ContextPackagePanel';
 import { CreateProjectForm } from './CreateProjectForm';
+import { GlobalSearchPanel } from './GlobalSearchPanel';
 import { ProjectDetail } from './ProjectDetail';
 import { QuickSyncBar } from './QuickSyncBar';
 import './App.css';
@@ -79,6 +80,7 @@ export function App({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showBackupPanel, setShowBackupPanel] = useState(false);
   const [showCapturePanel, setShowCapturePanel] = useState(false);
+  const [showSearchPanel, setShowSearchPanel] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [quickSyncVersion, setQuickSyncVersion] = useState(0);
@@ -313,6 +315,7 @@ export function App({
                   if (!next) {
                     setShowBackupPanel(false);
                     setShowCapturePanel(false);
+                    setShowSearchPanel(false);
                   }
                   return next;
                 });
@@ -328,6 +331,7 @@ export function App({
                 setActionError(null);
                 setShowBackupPanel(false);
                 setShowCapturePanel(false);
+                setShowSearchPanel(false);
                 setShowCreateForm(true);
               }}
             >
@@ -347,6 +351,7 @@ export function App({
               setActionError(null);
               setShowCreateForm(false);
               setShowBackupPanel(false);
+              setShowSearchPanel(false);
               setShowCapturePanel((prev) => !prev);
             }}
           >
@@ -360,10 +365,25 @@ export function App({
               setActionError(null);
               setShowCreateForm(false);
               setShowCapturePanel(false);
+              setShowSearchPanel(false);
               setShowBackupPanel((prev) => !prev);
             }}
           >
             {showBackupPanel ? 'Back to project' : 'Backup & Restore'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isBusy}
+            onClick={() => {
+              setActionError(null);
+              setShowCreateForm(false);
+              setShowCapturePanel(false);
+              setShowBackupPanel(false);
+              setShowSearchPanel((prev) => !prev);
+            }}
+          >
+            {showSearchPanel ? 'Back to project' : 'Search all'}
           </button>
           <button
             type="button"
@@ -416,6 +436,20 @@ export function App({
             markRepository={markRepository}
             onRestored={fetchProjects}
             onClose={() => setShowBackupPanel(false)}
+          />
+        </main>
+      ) : showSearchPanel ? (
+        <main className="main-single">
+          <GlobalSearchPanel
+            projectRepository={repository}
+            conversationRepository={conversationRepository}
+            fileRepository={fileRepository}
+            onSelectProject={(targetId) => {
+              setSelectedId(targetId);
+              setShowSearchPanel(false);
+              setShowCreateForm(false);
+            }}
+            onClose={() => setShowSearchPanel(false)}
           />
         </main>
       ) : projects.length === 0 && !showCreateForm ? (

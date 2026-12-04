@@ -184,7 +184,7 @@ export function extractChatGptFromDocument(
   const formatContentElement = (contentNode: Element, scopeForAttachments?: Element): string => {
     const clone = contentNode.cloneNode(true) as Element;
 
-    // Strip UI controls, action toolbars, copy buttons, icons, and accessibility labels.
+    // Strip UI controls, action toolbars, copy buttons, icons, thinking blocks, and accessibility labels.
     clone
       .querySelectorAll(
         [
@@ -197,11 +197,20 @@ export function extractChatGptFromDocument(
           '[data-message-content-controls]',
           '[data-testid*="copy"]',
           '[data-testid*="action"]',
+          '[data-testid*="thought"]',
+          '[data-testid*="reasoning"]',
           'h4.sr-only',
           '.sr-only',
         ].join(', '),
       )
       .forEach((node) => node.remove());
+
+    for (const details of Array.from(clone.querySelectorAll('details'))) {
+      const summaryText = (details.querySelector('summary')?.textContent ?? '').trim();
+      if (/^(?:thought|thinking|reasoned)\b/i.test(summaryText)) {
+        details.remove();
+      }
+    }
 
     const knownCodeHeaders = new Set([
       'bash',

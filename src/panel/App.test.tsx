@@ -726,12 +726,13 @@ describe('App project management workflow', () => {
     // Quick Sync bar + Simple Mode tabs appear immediately when project is selected.
     expect(await screen.findByRole('region', { name: 'Quick Sync' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Timeline' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Files \(0\)/i })).toBeInTheDocument();
 
     // 1. Complete ChatGPT chat saves in 1 CLICK (no second confirm step) and extracts config.h.
     await user.click(screen.getByRole('button', { name: 'Save chat' }));
     expect(await screen.findByText('IoT Brainstorm')).toBeInTheDocument();
     expect(await screen.findByText(/\+ 1 file\(s\) saved to Files tab/i)).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Files (1)' })).toBeInTheDocument();
 
     // 2. Load context into Gemini -> copies fallback on failure, then injects ChatGPT history + config.h cleanly.
     await user.click(screen.getByRole('button', { name: 'Load context' }));
@@ -754,8 +755,8 @@ describe('App project management workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Save chat' }));
     expect(await screen.findByText('Claude Wiring Doc')).toBeInTheDocument();
 
-    // Files tab lets user verify both saved files + add a doc manually.
-    await user.click(screen.getByRole('tab', { name: 'Files' }));
+    // Files tab lets user verify both saved files with live Files (2) badge.
+    await user.click(await screen.findByRole('tab', { name: 'Files (2)' }));
     expect(await screen.findByText('config.h')).toBeInTheDocument();
     expect(screen.getByText('wiring-guide.md')).toBeInTheDocument();
     expect(screen.getAllByText('Saved ✓').length).toBeGreaterThanOrEqual(2);
@@ -766,5 +767,26 @@ describe('App project management workflow', () => {
     await user.click(confirmPartialBtn);
     await user.click(screen.getByRole('tab', { name: 'Timeline' }));
     expect(await screen.findByText('IoT BOM Check')).toBeInTheDocument();
+
+    // 5. Uncheck "Include" on IoT BOM Check -> excluded cleanly from Load context.
+    await user.click(screen.getByRole('checkbox', { name: 'Include IoT BOM Check in context' }));
+    expect(await screen.findByText(/excluded from Load context/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Load context' }));
+    await waitFor(() => expect(insertedPrompts).toHaveLength(2));
+    expect(insertedPrompts[1]?.text).not.toContain('Use capacitive soil sensor v2.0');
+    expect(insertedPrompts[1]?.text).toContain('IoT Brainstorm');
+
+    // 6. Single conversation viewer exposes Export .md and Export .json buttons.
+    await user.click(screen.getByRole('button', { name: /IoT Brainstorm/i }));
+    expect(await screen.findByRole('button', { name: 'Export .md' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export .json' })).toBeInTheDocument();
+
+    // 7. Global Search across all projects finds files & chats cleanly.
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Search all' }));
+    await user.type(screen.getByLabelText('Search keyword'), 'wiring-guide.md');
+    expect(await screen.findByText('wiring-guide.md')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open project' })).toBeInTheDocument();
   });
 });

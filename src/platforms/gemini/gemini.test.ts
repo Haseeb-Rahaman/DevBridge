@@ -106,4 +106,35 @@ describe('Gemini DOM extractor and composer adapter', () => {
     expect(result.messages[1]?.text).toContain('1. Underwater AUV');
     expect(result.messages[1]?.text).toContain('2. Prosthetic Arm');
   });
+
+  it('strips collapsible thinking traces and formats tables and code blocks cleanly', () => {
+    const html = `
+      <html>
+        <head><title>BOM - Gemini</title></head>
+        <body>
+          <chat-window>
+            <user-query><div class="query-text">Show BOM table</div></user-query>
+            <model-response>
+              <model-thoughts>Internal scratchpad reasoning that should not leak.</model-thoughts>
+              <div class="markdown-main-panel">
+                <p>Use this wiring:</p>
+                <table><tr><th>Pin</th><th>Target</th></tr><tr><td>VCC</td><td>3V3</td></tr></table>
+                <div>python</div>
+                <pre><code class="language-python">print("ready")</code></pre>
+              </div>
+            </model-response>
+          </chat-window>
+        </body>
+      </html>
+    `;
+    const doc = parseFixture(html);
+    const result = extractGeminiFromDocument(doc, 'https://gemini.google.com/app/bom123');
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+
+    const reply = result.messages[1]?.text ?? '';
+    expect(reply).not.toContain('Internal scratchpad reasoning');
+    expect(reply).toContain('Pin | Target\nVCC | 3V3');
+    expect(reply).toContain('```python\nprint("ready")\n```');
+  });
 });

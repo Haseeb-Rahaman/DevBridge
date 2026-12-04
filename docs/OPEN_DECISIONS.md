@@ -124,9 +124,7 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 
 ## OD-23 Scope of Claude-proposed extras (`SRCH-01` keyword search, `PRJ-01` archive)
 - **Why:** Claude's docs included global keyword search (`SRCH-01..03`) and project archiving (`archivedAt`) in v0.1, whereas `REQUIREMENTS.md` and M1–M2 use project/conversation browsing and hard cascade delete without keyword search.
-- **Options:** (a) Keep both out of v0.1 baseline; (b) schedule keyword search in M6 or post-v0.1.
-- **Rec [REC]:** Keep out of M3–M5 to avoid scope creep; revisit after M5.
-- **Status:** `OPEN`.
+- **Status:** **Partially resolved by owner.** Added offline global cross-project keyword search (`GlobalSearchPanel.tsx` in **Advanced → Search all**) across conversations and shared files; project archiving (`archivedAt`) remains excluded in favor of explicit cascade delete.
 
 ## OD-24 Canonical documentation directory & historical baseline
 - **Status:** **Resolved in Stage 1.** `AGENTS.md` remains at repository root; the 11 reference documents and historical baseline documents (`docs/REQUIREMENTS.md`, `docs/ANTIGRAVITY_START_PROMPT.md`) are organized under `docs/`. Reconciled docs under `docs/` plus root `AGENTS.md` are the single source of truth.

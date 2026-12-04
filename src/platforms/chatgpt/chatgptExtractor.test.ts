@@ -238,4 +238,23 @@ git pull</code></div>
     expect(assistantText).not.toContain('Instructables Thumbnail');
     expect(assistantText).toContain('[Image: Circuit wiring diagram]');
   });
+
+  it('strips ChatGPT reasoning/thought accordions cleanly from extracted text', () => {
+    const html = `
+      <!doctype html>
+      <html><body><main>
+        <section data-turn-id="u1" data-turn="user"><div class="whitespace-pre-wrap">Debug SPI</div></section>
+        <section data-turn-id="a1" data-turn="assistant">
+          <div class="markdown">
+            <details><summary>Thought for 8 seconds</summary><p>Internal deliberation should be omitted.</p></details>
+            <p>Check GPIO14 for SCK.</p>
+          </div>
+        </section>
+      </main></body></html>
+    `;
+    const result = extractChatGptFromDocument(parseHtml(html), 'https://chatgpt.com/c/think-9');
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+    expect(result.messages[1]?.text).toBe('Check GPIO14 for SCK.');
+  });
 });

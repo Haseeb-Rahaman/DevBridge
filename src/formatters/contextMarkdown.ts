@@ -3,7 +3,9 @@ import {
   ContextPackageResult,
   ProjectContextBundle,
   buildContextPackage,
+  neutralizeUntrustedText,
 } from '../domain/contextPackage';
+import { Conversation, Message, PLATFORM_LABELS } from '../domain/conversation';
 
 export type IdeTargetClient = 'antigravity' | 'claude_code' | 'codex' | 'generic_markdown';
 
@@ -106,5 +108,63 @@ export function buildIdeMarkdownExport(
     markdown,
     charCount,
     byteCount,
+  };
+}
+
+/**
+ * Generates a clean single-conversation Markdown export with Table of Contents & numbered turns.
+ */
+export function buildSingleConversationMarkdownExport(
+  conversation: Conversation,
+  messages: readonly Message[],
+): { filename: string; markdown: string } {
+  const slug = slugifyProjectName(conversation.title);
+  const lines: string[] = [
+    `# ${conversation.title} (${PLATFORM_LABELS[conversation.platform]})`,
+    `Captured (UTC): ${conversation.updatedAt}`,
+  ];
+  if (conversation.sourceUrl) {
+    lines.push(`Source URL: ${conversation.sourceUrl}`);
+  }
+  lines.push('', '## Table of Contents');
+  messages.forEach((msg, index) => {
+    const snippet = msg.text.replace(/\s+/g, ' ').slice(0, 60);
+    lines.push(`- [Turn ${index + 1} (${msg.role.toUpperCase()})](#turn-${index + 1}): ${snippet}${msg.text.length > 60 ? '...' : ''}`);
+  });
+  lines.push('');
+
+  messages.forEach((msg, index) => {
+    lines.push(`### Turn ${index + 1} (${msg.role.toUpperCase()}) {#turn-${index + 1}}`);
+    lines.push(`<devbridge-untrusted>`);
+    lines.push(neutralizeUntrustedText(msg.text));
+    lines.push('</devbridge-untrusted>');
+    lines.push('');
+  });
+
+  return {
+    filename: `devbridge-${slug}.md`,
+    markdown: lines.join('\n'),
+  };
+}
+
+/**
+ * Generates a portable structured JSON export of a single captured conversation.
+ */
+export function buildSingleConversationJsonExport(
+  conversation: Conversation,
+  messages: readonly Message[],
+): { filename: string; json: string } {
+  const slug = slugifyProjectName(conversation.title);
+  return {
+    filename: `devbridge-${slug}.json`,
+    json: JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        conversation,
+        messages,
+      },
+      null,
+      2,
+    ),
   };
 }

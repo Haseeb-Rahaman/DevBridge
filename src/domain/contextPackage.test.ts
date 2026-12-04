@@ -209,4 +209,42 @@ describe('contextPackage continuity engine and Markdown formatter', () => {
     expect(mdExport.markdown).toContain('`src/domain/contextPackage.ts`');
     expect(mdExport.byteCount).toBeGreaterThan(0);
   });
+
+  it('respects conversation exclusions, smart_recent limit, and offline BM25 topic matching', () => {
+    const { bundle } = makeMultiPlatformBundle();
+    const convWithExclusion = bundle.conversations.map((conv) =>
+      conv.id === 'conv-gpt' ? { ...conv, excludedFromContext: true } : conv,
+    );
+
+    const excludedPkg = buildContextPackage(
+      { ...bundle, conversations: convWithExclusion },
+      {
+        outputMode: 'full_history_plus_context',
+        destination: 'gemini_composer',
+      },
+    );
+    expect(excludedPkg.includedMessageCount).toBe(2);
+    expect(excludedPkg.text).not.toContain('Initial Architecture in ChatGPT');
+    expect(excludedPkg.text).toContain('Follow-up in Gemini');
+
+    const recentPkg = buildContextPackage(bundle, {
+      outputMode: 'full_history_plus_context',
+      destination: 'claude_composer',
+      scopeMode: 'smart_recent',
+      recentMessageLimit: 2,
+    });
+    expect(recentPkg.includedMessageCount).toBe(2);
+    expect(recentPkg.text).toContain('Can we add optional MCP for Antigravity?');
+    expect(recentPkg.text).not.toContain('Let us design local persistence.');
+
+    const bm25Pkg = buildContextPackage(bundle, {
+      outputMode: 'full_history_plus_context',
+      destination: 'gemini_composer',
+      scopeMode: 'relevant',
+      relevanceQuery: 'IndexedDB local persistence',
+      recentMessageLimit: 2,
+    });
+    expect(bm25Pkg.includedMessageCount).toBe(2);
+    expect(bm25Pkg.text).toContain('Initial Architecture in ChatGPT');
+  });
 });

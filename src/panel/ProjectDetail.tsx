@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   PROJECT_BRIEF_MAX_LENGTH,
   PROJECT_NAME_MAX_LENGTH,
@@ -67,6 +67,23 @@ export function ProjectDetail({
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [ledgerRefreshTrigger, setLedgerRefreshTrigger] = useState(0);
+  const [fileCount, setFileCount] = useState(0);
+
+  useEffect(() => {
+    if (!fileRepository) return;
+    let cancelled = false;
+    void fileRepository
+      .listFilesByProject(project.id)
+      .then((list) => {
+        if (!cancelled) setFileCount(list.length);
+      })
+      .catch(() => {
+        // Ignore transient read errors on badge count.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [externalRefreshTrigger, fileRepository, ledgerRefreshTrigger, project.id]);
 
   const renameError =
     isRenaming && renameTouched
@@ -405,7 +422,7 @@ export function ProjectDetail({
             className={`btn btn-sm ${activeTab === 'files' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab('files')}
           >
-            Files
+            Files ({fileCount})
           </button>
         )}
       </div>

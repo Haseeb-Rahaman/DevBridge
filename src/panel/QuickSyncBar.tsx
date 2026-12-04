@@ -6,7 +6,11 @@ import {
   SupportedActivePlatform,
   UnifiedCaptureTabResult,
 } from '../capture/platformBridge';
-import { buildContextPackage, ContextDestination } from '../domain/contextPackage';
+import {
+  buildContextPackage,
+  ContextDestination,
+  ContextScopeMode,
+} from '../domain/contextPackage';
 import { PLATFORM_LABELS, PlatformId } from '../domain/conversation';
 import { Project } from '../domain/project';
 import { extractNamedFilesFromMessages } from '../domain/projectFile';
@@ -42,6 +46,9 @@ export function QuickSyncBar({
 }: QuickSyncBarProps) {
   const [isBusy, setIsBusy] = useState(false);
   const [activeTabPlatform, setActiveTabPlatform] = useState<SupportedActivePlatform | null>(null);
+  const [scopeMode, setScopeMode] = useState<ContextScopeMode>('full');
+  const [topicQuery, setTopicQuery] = useState('');
+  const [hasPlatformHistory, setHasPlatformHistory] = useState(false);
   const [pendingPartial, setPendingPartial] = useState<ExtractedTabPayload | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -50,22 +57,51 @@ export function QuickSyncBar({
   useEffect(() => {
     let cancelled = false;
     const probe = () => {
-      void onDetectActivePlatform()
-        .then((detected) => {
-          if (!cancelled) setActiveTabPlatform(detected);
-        })
-        .catch(() => {
-          if (!cancelled) setActiveTabPlatform(null);
-        });
+      void Promise.all([
+        onDetectActivePlatform().catch(() => null),
+        conversationRepository.listConversationsByProject(project.id).catch(() => []),
+      ]).then(([detected, convs]) => {
+        if (cancelled) return;
+        setActiveTabPlatform(detected);
+        setHasPlatformHistory(
+          Boolean(detected && convs.some((c) => c.platform === detected && !c.excludedFromContext)),
+        );
+      });
     };
 
     probe();
     window.addEventListener('focus', probe);
+
+    const runtimeApi = (
+      globalThis as {
+        chrome?: {
+          runtime?: {
+            onMessage?: {
+              addListener(fn: (msg: unknown) => void): void;
+              removeListener(fn: (msg: unknown) => void): void;
+            };
+          };
+        };
+      }
+    ).chrome?.runtime?.onMessage;
+
+    const handleRuntimeMessage = (msg: unknown) => {
+      if (
+        typeof msg === 'object' &&
+        msg !== null &&
+        (msg as { type?: string }).type === 'devbridge:tab-changed'
+      ) {
+        probe();
+      }
+    };
+    runtimeApi?.addListener(handleRuntimeMessage);
+
     return () => {
       cancelled = true;
       window.removeEventListener('focus', probe);
+      runtimeApi?.removeListener(handleRuntimeMessage);
     };
-  }, [onDetectActivePlatform]);
+  }, [conversationRepository, onDetectActivePlatform, project.id]);
 
   async function persistExtractedCapture(outcome: ExtractedTabPayload) {
     const saveResult = await conversationRepository.saveCapture({
@@ -123,6 +159,7 @@ export function QuickSyncBar({
 
     const fileSummary =
       savedFilesCount > 0 ? ` + ${savedFilesCount} file(s) saved to Files tab` : '';
+    setHasPlatformHistory(true);
     setPendingPartial(null);
     setStatusMessage(`${saveResult.explanation}${fileSummary}`);
     await onQuickSaved();
@@ -213,6 +250,9 @@ export function QuickSyncBar({
         {
           outputMode: 'full_history_plus_context',
           destination,
+          scopeMode,
+          recentMessageLimit: 8,
+          relevanceQuery: scopeMode === 'relevant' ? topicQuery : undefined,
         },
       );
 
@@ -222,7 +262,7 @@ export function QuickSyncBar({
         pkg.includedFileCount === 0 &&
         !project.brief
       ) {
-        setErrorMessage('Nothing saved in this project yet. Save a chat or add a file first.');
+        setErrorMessage('Nothing included in context yet. Save a chat, add a file, or check Include.');
         return;
       }
 
@@ -284,7 +324,10 @@ export function QuickSyncBar({
             Project: <strong>{project.name}</strong>
           </span>
           {activeTabPlatform && (
-            <span className="platform-badge">Tab: {PLATFORM_LABELS[activeTabPlatform]}</span>
+            <span className="platform-badge">
+              Tab: {PLATFORM_LABELS[activeTabPlatform]}
+              {hasPlatformHistory ? ' • Saved' : ''}
+            </span>
           )}
         </div>
         <div className="quick-sync-actions">
@@ -305,6 +348,43 @@ export function QuickSyncBar({
             Load context
           </button>
         </div>
+      </div>
+
+      <div className="quick-sync-scope-row">
+        <span className="scope-label">Context scope:</span>
+        <div className="scope-pills" role="group" aria-label="Context scope">
+          <button
+            type="button"
+            className={`btn btn-sm ${scopeMode === 'full' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setScopeMode('full')}
+          >
+            Full
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${scopeMode === 'smart_recent' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setScopeMode('smart_recent')}
+          >
+            Latest (8)
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${scopeMode === 'relevant' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setScopeMode('relevant')}
+          >
+            Match topic
+          </button>
+        </div>
+        {scopeMode === 'relevant' && (
+          <input
+            type="text"
+            aria-label="Topic match query"
+            className="search-input-compact"
+            placeholder="Topic keywords (e.g. ESP32 wiring)"
+            value={topicQuery}
+            onChange={(e) => setTopicQuery(e.target.value)}
+          />
+        )}
       </div>
 
       {pendingPartial && (

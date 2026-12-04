@@ -1733,3 +1733,87 @@ select:focus-visible {
   color: var(--op1-muted);
   text-align: center;
 }
+
+.quick-sync-scope-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #d4cdbc;
+}
+
+.scope-label {
+  font-size: 11px;
+  font-family: var(--op1-mono);
+  font-weight: 700;
+  color: var(--op1-muted);
+}
+
+.scope-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.scope-pills .btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  box-shadow: none;
+}
+
+.conv-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.conv-row .conversation-item {
+  flex: 1;
+}
+
+.conv-include-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 8px;
+  background: var(--op1-panel);
+  border: 1px solid var(--op1-border);
+  border-radius: 8px;
+  font-size: 10px;
+  font-family: var(--op1-mono);
+  font-weight: 700;
+  color: var(--op1-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.conv-include-toggle.is-excluded {
+  background: var(--op1-recessed);
+  color: var(--op1-muted);
+}
+
+.viewer-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.file-image-wrap {
+  padding: 8px;
+  background: var(--op1-chassis);
+  border: 1px solid var(--op1-border);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.file-image-preview {
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 4px;
+  object-fit: contain;
+}

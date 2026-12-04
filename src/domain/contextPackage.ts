@@ -15,6 +15,8 @@ export type ContextOutputMode =
   | 'complete_chronological_transcript'
   | 'selected_excerpts';
 
+export type ContextScopeMode = 'full' | 'smart_recent' | 'relevant';
+
 export type ContextDestination =
   | 'clipboard'
   | 'chatgpt_composer'
@@ -49,6 +51,10 @@ export interface ProjectContextBundle {
 export interface ContextPackageOptions {
   outputMode: ContextOutputMode;
   destination: ContextDestination;
+  scopeMode?: ContextScopeMode;
+  recentMessageLimit?: number;
+  relevanceQuery?: string;
+  respectConversationExclusions?: boolean;
   selectedConversationIds?: readonly string[];
   selectedPlatforms?: readonly PlatformId[];
   dateFrom?: string;
@@ -159,13 +165,20 @@ export function selectChronologicalMessages(
   bundle: ProjectContextBundle,
   options: Pick<
     ContextPackageOptions,
-    'selectedConversationIds' | 'selectedPlatforms' | 'dateFrom' | 'dateTo'
+    | 'selectedConversationIds'
+    | 'selectedPlatforms'
+    | 'dateFrom'
+    | 'dateTo'
+    | 'respectConversationExclusions'
   > = {},
 ): ChronologicalMessageEntry[] {
   const convFilter =
     options.selectedConversationIds !== undefined
       ? new Set(options.selectedConversationIds)
       : null;
+  const respectExclusions =
+    options.respectConversationExclusions !== false &&
+    options.selectedConversationIds === undefined;
   const platformFilter =
     options.selectedPlatforms !== undefined && options.selectedPlatforms.length > 0
       ? new Set(options.selectedPlatforms)
@@ -173,6 +186,7 @@ export function selectChronologicalMessages(
 
   const projectConversations = bundle.conversations
     .filter((conv) => conv.projectId === bundle.project.id)
+    .filter((conv) => (respectExclusions ? !conv.excludedFromContext : true))
     .filter((conv) => (convFilter ? convFilter.has(conv.id) : true))
     .filter((conv) => (platformFilter ? platformFilter.has(conv.platform) : true))
     .sort((a, b) => {
@@ -201,6 +215,88 @@ export function selectChronologicalMessages(
   }
 
   return entries;
+}
+
+function tokenizeForBm25(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2);
+}
+
+/**
+ * Deterministic offline BM25 keyword retrieval across saved turns.
+ * Selects top-scoring turns for a topic query while preserving original chronological order.
+ */
+export function selectRelevantMessagesBm25(
+  entries: readonly ChronologicalMessageEntry[],
+  queryText: string,
+  limit: number = 8,
+): ChronologicalMessageEntry[] {
+  const safeLimit = Math.max(1, limit);
+  if (entries.length <= safeLimit) return [...entries];
+
+  const queryTerms = Array.from(new Set(tokenizeForBm25(queryText)));
+  if (queryTerms.length === 0) {
+    return entries.slice(-safeLimit);
+  }
+
+  const docs = entries.map((entry) =>
+    tokenizeForBm25(`${entry.conversationTitle} ${entry.message.text}`),
+  );
+  const N = docs.length;
+  const avgDocLen = docs.reduce((sum, d) => sum + d.length, 0) / Math.max(1, N);
+
+  const docFreq = new Map<string, number>();
+  for (const term of queryTerms) {
+    let df = 0;
+    for (const tokens of docs) {
+      if (tokens.includes(term)) df += 1;
+    }
+    docFreq.set(term, df);
+  }
+
+  const k1 = 1.5;
+  const b = 0.75;
+
+  const scored = entries.map((entry, idx) => {
+    const tokens = docs[idx] ?? [];
+    const tfMap = new Map<string, number>();
+    for (const tok of tokens) {
+      tfMap.set(tok, (tfMap.get(tok) ?? 0) + 1);
+    }
+
+    let score = 0;
+    for (const term of queryTerms) {
+      const tf = tfMap.get(term) ?? 0;
+      if (tf === 0) continue;
+      const df = docFreq.get(term) ?? 0;
+      const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+      const norm = tf + k1 * (1 - b + b * (tokens.length / Math.max(1, avgDocLen)));
+      score += idf * ((tf * (k1 + 1)) / Math.max(0.0001, norm));
+    }
+
+    // Small recency tie-breaker so recent matches slightly outrank stale matches.
+    return { entry, idx, score };
+  });
+
+  const matched = scored.filter((item) => item.score > 0);
+  if (matched.length === 0) {
+    return entries.slice(-safeLimit);
+  }
+
+  const pickedIndices = new Set(
+    [...matched]
+      .sort((a, bItem) => {
+        if (bItem.score !== a.score) return bItem.score - a.score;
+        return bItem.idx - a.idx;
+      })
+      .slice(0, safeLimit)
+      .map((item) => item.idx),
+  );
+
+  return entries.filter((_, idx) => pickedIndices.has(idx));
 }
 
 /**
@@ -291,7 +387,19 @@ export function buildContextPackage(
     selectedQuestionIds ? selectedQuestionIds.has(m.id) : true,
   );
 
-  const chronologicalMessages = selectChronologicalMessages(bundle, options);
+  const allSelectedMessages = selectChronologicalMessages(bundle, options);
+  const scopeMode: ContextScopeMode = options.scopeMode ?? 'full';
+  const scopeLimit = Math.max(1, options.recentMessageLimit ?? 8);
+  const chronologicalMessages =
+    scopeMode === 'smart_recent'
+      ? allSelectedMessages.slice(-scopeLimit)
+      : scopeMode === 'relevant'
+        ? selectRelevantMessagesBm25(
+            allSelectedMessages,
+            options.relevanceQuery ?? bundle.project.brief ?? '',
+            scopeLimit,
+          )
+        : allSelectedMessages;
 
   const excerptMessageIds =
     options.selectedExcerptMessageIds !== undefined
@@ -423,9 +531,15 @@ export function buildContextPackage(
       lines.push(
         `### File: \`${neutralizeUntrustedText(file.name)}\` (${originLabel}, ${file.sizeBytes.toLocaleString()} bytes)`,
       );
-      lines.push('<devbridge-untrusted>');
-      lines.push(neutralizeUntrustedText(file.content));
-      lines.push('</devbridge-untrusted>');
+      if (file.encoding === 'data_url') {
+        lines.push(
+          `[Binary / visual file (${file.mimeType}) stored locally in DevBridge Files tab. Use "Copy image" or "Download" in DevBridge Files tab to attach directly if visual inspection is needed.]`,
+        );
+      } else {
+        lines.push('<devbridge-untrusted>');
+        lines.push(neutralizeUntrustedText(file.content));
+        lines.push('</devbridge-untrusted>');
+      }
       lines.push('');
     }
   }

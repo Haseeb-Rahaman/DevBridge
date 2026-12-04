@@ -4,6 +4,11 @@ import { generateStableId, getUtcTimestamp } from './project';
 export const PROJECT_FILE_SCHEMA_VERSION = 1;
 export const PROJECT_FILE_MAX_NAME_LENGTH = 160;
 export const PROJECT_FILE_MAX_CONTENT_LENGTH = 500_000;
+export const PROJECT_FILE_MAX_DATA_URL_LENGTH = 7_500_000;
+export const SAFE_BINARY_DATA_URL_REGEX =
+  /^data:(?:image\/(?:png|jpeg|jpg|webp|gif)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i;
+
+export type ProjectFileEncoding = 'utf8' | 'data_url';
 
 export const PROJECT_FILE_SOURCES = [
   'chatgpt',
@@ -27,6 +32,8 @@ export interface ProjectFile {
   projectId: string;
   name: string;
   mimeType: string;
+  encoding?: ProjectFileEncoding;
+  dataUrl?: string;
   content: string;
   contentHash: string;
   sizeBytes: number;
@@ -43,6 +50,8 @@ export interface SaveProjectFileInput {
   projectId: string;
   name: string;
   mimeType?: string;
+  encoding?: ProjectFileEncoding;
+  dataUrl?: string;
   content: string;
   source: ProjectFileSource;
   sourceLabel?: string;
@@ -98,13 +107,28 @@ export function inferMimeTypeFromFileName(name: string): string {
   if (lower.endsWith('.ino') || lower.endsWith('.cpp') || lower.endsWith('.c') || lower.endsWith('.h')) {
     return 'text/x-c';
   }
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.pdf')) return 'application/pdf';
   return 'text/plain';
+}
+
+export function isImageProjectFile(file: Pick<ProjectFile, 'encoding' | 'mimeType' | 'dataUrl'>): boolean {
+  return (
+    file.encoding === 'data_url' &&
+    Boolean(file.dataUrl) &&
+    file.mimeType.toLowerCase().startsWith('image/')
+  );
 }
 
 export function validateProjectFileInput(input: SaveProjectFileInput): {
   name: string;
   content: string;
   mimeType: string;
+  encoding: ProjectFileEncoding;
+  dataUrl?: string;
 } {
   if (!input.projectId || !input.projectId.trim()) {
     throw new ProjectFileValidationError('Project ID is required for saving a file.');
@@ -113,6 +137,26 @@ export function validateProjectFileInput(input: SaveProjectFileInput): {
   if (!name) {
     throw new ProjectFileValidationError('File name is required.');
   }
+
+  const encoding: ProjectFileEncoding = input.encoding ?? 'utf8';
+  const mimeType = (input.mimeType ?? '').trim() || inferMimeTypeFromFileName(name);
+
+  if (encoding === 'data_url') {
+    const dataUrl = (input.dataUrl ?? '').trim();
+    if (!SAFE_BINARY_DATA_URL_REGEX.test(dataUrl)) {
+      throw new ProjectFileValidationError(
+        `Unsupported binary file "${name}". Supported formats: PNG, JPG, WebP, GIF, and PDF.`,
+      );
+    }
+    if (dataUrl.length > PROJECT_FILE_MAX_DATA_URL_LENGTH) {
+      throw new ProjectFileValidationError(
+        `File "${name}" exceeds the 5 MB local storage limit.`,
+      );
+    }
+    const content = normalizeProjectFileContent(input.content) || `Binary file: ${name}`;
+    return { name, content, mimeType, encoding, dataUrl };
+  }
+
   const content = normalizeProjectFileContent(input.content);
   if (!content.trim()) {
     throw new ProjectFileValidationError('File content cannot be empty.');
@@ -122,22 +166,25 @@ export function validateProjectFileInput(input: SaveProjectFileInput): {
       `File "${name}" exceeds the ${PROJECT_FILE_MAX_CONTENT_LENGTH.toLocaleString()} character limit.`,
     );
   }
-  const mimeType = (input.mimeType ?? '').trim() || inferMimeTypeFromFileName(name);
-  return { name, content, mimeType };
+  return { name, content, mimeType, encoding: 'utf8' };
 }
 
-export async function computeProjectFileHash(name: string, content: string): Promise<string> {
-  return sha256Hex(`${name.toLowerCase()}\u0000${normalizeProjectFileContent(content)}`);
+export async function computeProjectFileHash(name: string, payload: string): Promise<string> {
+  return sha256Hex(`${name.toLowerCase()}\u0000${normalizeProjectFileContent(payload)}`);
 }
 
 export async function buildProjectFileRecord(
   input: SaveProjectFileInput,
   existing?: ProjectFile | null,
 ): Promise<{ file: ProjectFile; outcome: 'created' | 'updated' | 'unchanged' }> {
-  const { name, content, mimeType } = validateProjectFileInput(input);
-  const contentHash = await computeProjectFileHash(name, content);
+  const { name, content, mimeType, encoding, dataUrl } = validateProjectFileInput(input);
+  const hashBasis = encoding === 'data_url' ? (dataUrl ?? '') : content;
+  const contentHash = await computeProjectFileHash(name, hashBasis);
   const timestamp = getUtcTimestamp(input.now);
-  const sizeBytes = new TextEncoder().encode(content).length;
+  const sizeBytes =
+    encoding === 'data_url' && dataUrl
+      ? Math.floor(((dataUrl.split(',')[1]?.length ?? 0) * 3) / 4)
+      : new TextEncoder().encode(content).length;
 
   if (existing && existing.contentHash === contentHash) {
     return { file: existing, outcome: 'unchanged' };
@@ -149,6 +196,8 @@ export async function buildProjectFileRecord(
         ...existing,
         name,
         mimeType,
+        encoding,
+        dataUrl,
         content,
         contentHash,
         sizeBytes,
@@ -167,6 +216,8 @@ export async function buildProjectFileRecord(
       projectId: input.projectId,
       name,
       mimeType,
+      encoding,
+      dataUrl,
       content,
       contentHash,
       sizeBytes,

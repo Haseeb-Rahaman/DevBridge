@@ -14,3 +14,24 @@ if (runtime && runtime.onInstalled) {
     configureSidePanelBehavior();
   });
 }
+
+function notifySidePanelTabChanged(tabId) {
+  const ext = globalThis.chrome;
+  if (ext && ext.runtime && ext.runtime.sendMessage) {
+    ext.runtime.sendMessage({ type: 'devbridge:tab-changed', tabId }).catch(() => undefined);
+  }
+}
+
+const tabsApi = globalThis.chrome && globalThis.chrome.tabs;
+if (tabsApi && tabsApi.onActivated) {
+  tabsApi.onActivated.addListener((info) => {
+    notifySidePanelTabChanged(info.tabId);
+  });
+}
+if (tabsApi && tabsApi.onUpdated) {
+  tabsApi.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo.status === 'complete' || typeof changeInfo.url === 'string') {
+      notifySidePanelTabChanged(tabId);
+    }
+  });
+}

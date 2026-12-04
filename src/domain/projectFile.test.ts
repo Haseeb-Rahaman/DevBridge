@@ -89,4 +89,30 @@ describe('ProjectFile domain model and extraction', () => {
     expect(files[0]?.content).toContain('#define WIFI_SSID');
     expect(files[1]?.mimeType).toBe('text/x-python');
   });
+
+  it('stores validated PNG/PDF binary files via data_url and rejects unsafe HTML data URLs', async () => {
+    const pngRes = await buildProjectFileRecord({
+      projectId: 'proj-iot',
+      name: 'logo.png',
+      mimeType: 'image/png',
+      encoding: 'data_url',
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      content: 'logo preview',
+      source: 'upload',
+    });
+    expect(pngRes.outcome).toBe('created');
+    expect(pngRes.file.encoding).toBe('data_url');
+    expect(pngRes.file.sizeBytes).toBe(9);
+
+    await expect(
+      buildProjectFileRecord({
+        projectId: 'proj-iot',
+        name: 'evil.html',
+        encoding: 'data_url',
+        dataUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+        content: 'evil',
+        source: 'upload',
+      }),
+    ).rejects.toThrow(ProjectFileValidationError);
+  });
 });

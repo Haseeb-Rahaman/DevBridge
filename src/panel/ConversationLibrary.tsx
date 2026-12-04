@@ -13,6 +13,10 @@ import {
   MarkKind,
   deriveDefaultStatementFromText,
 } from '../domain/mark';
+import {
+  buildSingleConversationJsonExport,
+  buildSingleConversationMarkdownExport,
+} from '../formatters/contextMarkdown';
 import { ConversationRepository } from '../storage/conversationRepository';
 import { MarkRepository } from '../storage/markRepository';
 
@@ -227,6 +231,42 @@ export function ConversationLibrary({
     }
   }
 
+  function triggerDownloadText(filename: string, text: string, mimeType: string) {
+    const blob = new Blob([text], { type: `${mimeType};charset=utf-8` });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleToggleExclude(conv: Conversation) {
+    if (!repository.setExcludedFromContext) return;
+    setIsBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const nextExcluded = !conv.excludedFromContext;
+      await repository.setExcludedFromContext(conv.id, nextExcluded);
+      await refreshList();
+      onLibraryChanged?.();
+      setActionNotice(
+        nextExcluded
+          ? `"${conv.title}" excluded from Load context.`
+          : `"${conv.title}" included in Load context.`,
+      );
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Failed to update conversation context setting.',
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
   async function handleDeleteConversation(conversationId: string) {
     setIsBusy(true);
     setActionError(null);
@@ -318,14 +358,44 @@ export function ConversationLibrary({
             >
               &larr; Back to conversations
             </button>
-            <button
-              type="button"
-              className="btn btn-danger-outline btn-sm"
-              disabled={isBusy}
-              onClick={() => setConfirmingDeleteId(selectedConversation.id)}
-            >
-              Delete conversation
-            </button>
+            <div className="viewer-toolbar-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy || isLoadingDetail}
+                onClick={() => {
+                  const exported = buildSingleConversationMarkdownExport(
+                    selectedConversation,
+                    messages,
+                  );
+                  triggerDownloadText(exported.filename, exported.markdown, 'text/markdown');
+                }}
+              >
+                Export .md
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy || isLoadingDetail}
+                onClick={() => {
+                  const exported = buildSingleConversationJsonExport(
+                    selectedConversation,
+                    messages,
+                  );
+                  triggerDownloadText(exported.filename, exported.json, 'application/json');
+                }}
+              >
+                Export .json
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-outline btn-sm"
+                disabled={isBusy}
+                onClick={() => setConfirmingDeleteId(selectedConversation.id)}
+              >
+                Delete conversation
+              </button>
+            </div>
           </div>
 
           {confirmingDeleteId === selectedConversation.id && (
@@ -565,7 +635,7 @@ export function ConversationLibrary({
             return (
               <ul className="conversation-list">
                 {filtered.map((conv) => (
-                  <li key={conv.id}>
+                  <li key={conv.id} className="conv-row">
                     <button
                       type="button"
                       className="conversation-item"
@@ -582,6 +652,21 @@ export function ConversationLibrary({
                         </span>
                       </div>
                     </button>
+                    {repository.setExcludedFromContext && (
+                      <label
+                        className={`conv-include-toggle ${conv.excludedFromContext ? 'is-excluded' : ''}`}
+                        title="Include this conversation when clicking Load context"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!conv.excludedFromContext}
+                          disabled={isBusy}
+                          aria-label={`Include ${conv.title} in context`}
+                          onChange={() => void handleToggleExclude(conv)}
+                        />
+                        <span>Include</span>
+                      </label>
+                    )}
                   </li>
                 ))}
               </ul>

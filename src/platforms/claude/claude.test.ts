@@ -118,4 +118,27 @@ describe('Claude DOM extractor and composer adapter', () => {
     expect(result.artifacts?.[0]?.content).toContain('Connect VCC to 3V3.');
     expect(result.artifacts?.[0]?.content).not.toContain('Copy');
   });
+
+  it('strips thinking blocks and formats tables and code blocks cleanly', () => {
+    const html = `
+      <html><body><main>
+        <div data-testid="user-message"><div class="font-user-message">Pin map?</div></div>
+        <div data-testid="assistant-message">
+          <div class="font-claude-message">
+            <div data-testid="thinking-block">Private internal CoT reasoning.</div>
+            <p>Wire it cleanly:</p>
+            <table><tr><th>TFT</th><th>MCU</th></tr><tr><td>SCL</td><td>D5</td></tr></table>
+          </div>
+        </div>
+      </main></body></html>
+    `;
+    const doc = parseFixture(html);
+    const result = extractClaudeFromDocument(doc, 'https://claude.ai/chat/think-1');
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+
+    const reply = result.messages[1]?.text ?? '';
+    expect(reply).not.toContain('Private internal CoT reasoning');
+    expect(reply).toContain('TFT | MCU\nSCL | D5');
+  });
 });

@@ -41,6 +41,7 @@ export interface Conversation {
   latestCaptureId: string;
   messageCount: number;
   contentFingerprint: string;
+  excludedFromContext?: boolean;
   schemaVersion: number;
 }
 
@@ -370,6 +371,7 @@ export function buildCapturePlan(
     latestCaptureId: capture.id,
     messageCount: orderedMessages.length,
     contentFingerprint: fingerprint,
+    excludedFromContext: existingConversation?.excludedFromContext,
     schemaVersion: CONVERSATION_SCHEMA_VERSION,
   };
 

@@ -36,6 +36,7 @@ Defined in `src/domain/conversation.ts` (`CONVERSATION_SCHEMA_VERSION = 1`):
 - `latestCaptureId: string`
 - `messageCount: number`
 - `contentFingerprint: string` (SHA-256 hex of ordered `index:role:contentHash` entries)
+- `excludedFromContext?: boolean` (user-controlled toggle to omit an off-topic thread from `Load context`)
 - `schemaVersion: number` (`1`)
 
 ### Store 3: `captures` (`keyPath: 'id'`, indexes: `by_projectId`, `by_conversationId`, `by_capturedAt`)
@@ -83,7 +84,7 @@ Defined in `src/domain/mark.ts` (`MARK_SCHEMA_VERSION = 1`):
 
 ### Store 6: `files` (`keyPath: 'id'`, indexes: `by_projectId`, `by_conversationId`, `by_contentHash`) — Added in `DB_VERSION = 4`
 Defined in `src/domain/projectFile.ts` (`PROJECT_FILE_SCHEMA_VERSION = 1`):
-- `id`, `projectId`, `name`, `mimeType`, `content` (CRLF-normalized text), `contentHash` (SHA-256 hex of `${lowercaseName}\u0000${content}`), `sizeBytes`
+- `id`, `projectId`, `name`, `mimeType`, `encoding?` (`'utf8' | 'data_url'`), `dataUrl?` (validated safe image/PDF Data URL up to ~5 MB), `content` (CRLF-normalized text or binary label), `contentHash` (SHA-256 hex of `${lowercaseName}\u0000${payload}`), `sizeBytes`
 - `source: 'chatgpt' | 'claude' | 'gemini' | 'upload' | 'other'`, `sourceLabel?`, `conversationId?`
 - `createdAt`, `updatedAt`, `schemaVersion: 1`
 

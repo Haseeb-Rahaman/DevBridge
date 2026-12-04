@@ -32,6 +32,7 @@ export interface ConversationRepository {
     captureId?: string,
   ): Promise<Message[]>;
   saveCapture(input: SaveCaptureInput): Promise<CaptureDiffResult>;
+  setExcludedFromContext?(conversationId: string, excluded: boolean): Promise<Conversation>;
   deleteConversation(conversationId: string): Promise<void>;
   close(): void;
 }
@@ -273,6 +274,34 @@ export class IndexedDBConversationRepository implements ConversationRepository {
 
     await transactionDone(tx, 'Failed to commit conversation capture.');
     return plan;
+  }
+
+  async setExcludedFromContext(
+    conversationId: string,
+    excluded: boolean,
+  ): Promise<Conversation> {
+    const db = await this.getDb();
+    const tx = db.transaction(CONVERSATIONS_STORE, 'readwrite');
+    const convStore = tx.objectStore(CONVERSATIONS_STORE);
+
+    const existing = await requestToPromise(
+      convStore.get(conversationId) as IDBRequest<Conversation | undefined>,
+      'Failed to look up conversation.',
+    );
+    if (!existing) {
+      throw new ConversationNotFoundError(conversationId);
+    }
+
+    const updated: Conversation = {
+      ...existing,
+      excludedFromContext: excluded ? true : undefined,
+    };
+    await requestToPromise(
+      convStore.put(updated),
+      'Failed to update conversation context inclusion setting.',
+    );
+    await transactionDone(tx, 'Failed to commit conversation inclusion setting.');
+    return updated;
   }
 
   async deleteConversation(conversationId: string): Promise<void> {
