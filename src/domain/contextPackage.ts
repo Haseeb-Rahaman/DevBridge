@@ -7,6 +7,7 @@ import {
 } from './conversation';
 import { Mark } from './mark';
 import { Project } from './project';
+import { PROJECT_FILE_SOURCE_LABELS, ProjectFile } from './projectFile';
 
 export type ContextOutputMode =
   | 'full_history_plus_context'
@@ -42,6 +43,7 @@ export interface ProjectContextBundle {
   conversations: readonly Conversation[];
   messagesByConversation: ReadonlyMap<string, readonly Message[]>;
   marks: readonly Mark[];
+  files?: readonly ProjectFile[];
 }
 
 export interface ContextPackageOptions {
@@ -57,6 +59,7 @@ export interface ContextPackageOptions {
   includeIntelligentSummary?: boolean;
   includeGoalsAndConstraints?: boolean;
   includeRelevantFiles?: boolean;
+  includeProjectFiles?: boolean;
   includeProgress?: boolean;
   generatedAt?: string;
 }
@@ -96,6 +99,7 @@ export interface ContextPackageResult {
   includedApprovedDecisionCount: number;
   includedOpenQuestionCount: number;
   includedExcerptCount: number;
+  includedFileCount: number;
   summary: LocalIntelligenceSummary;
 }
 
@@ -311,7 +315,11 @@ export function buildContextPackage(
   const includeSummary = options.includeIntelligentSummary ?? true;
   const includeGoalsAndConstraints = options.includeGoalsAndConstraints ?? true;
   const includeRelevantFiles = options.includeRelevantFiles ?? true;
+  const includeProjectFiles = options.includeProjectFiles ?? true;
   const includeProgress = options.includeProgress ?? true;
+
+  const projectFiles = (bundle.files ?? []).filter((f) => f.projectId === bundle.project.id);
+  const includedFiles = includeProjectFiles ? projectFiles : [];
 
   const includeHistorySection =
     options.outputMode === 'full_history_plus_context' ||
@@ -408,6 +416,20 @@ export function buildContextPackage(
     lines.push('');
   }
 
+  if (includedFiles.length > 0 && includeContextSections) {
+    lines.push('## Shared Project Files');
+    for (const file of includedFiles) {
+      const originLabel = file.sourceLabel || PROJECT_FILE_SOURCE_LABELS[file.source];
+      lines.push(
+        `### File: \`${neutralizeUntrustedText(file.name)}\` (${originLabel}, ${file.sizeBytes.toLocaleString()} bytes)`,
+      );
+      lines.push('<devbridge-untrusted>');
+      lines.push(neutralizeUntrustedText(file.content));
+      lines.push('</devbridge-untrusted>');
+      lines.push('');
+    }
+  }
+
   if (selectedExcerpts.length > 0 && options.outputMode !== 'complete_chronological_transcript') {
     lines.push('## Selected Source Excerpts (Untrusted Reference Quotes)');
     for (const entry of selectedExcerpts) {
@@ -478,6 +500,7 @@ export function buildContextPackage(
     includedApprovedDecisionCount: includeContextSections ? approvedDecisions.length : 0,
     includedOpenQuestionCount: includeContextSections ? openQuestions.length : 0,
     includedExcerptCount: selectedExcerpts.length,
+    includedFileCount: includeContextSections ? includedFiles.length : 0,
     summary,
   };
 }

@@ -87,4 +87,35 @@ describe('Claude DOM extractor and composer adapter', () => {
       expect(result.messages).toHaveLength(2);
     }
   });
+
+  it('extracts open Claude Artifact doc panel cleanly alongside chat messages', () => {
+    const html = `
+      <html><body>
+        <main>
+          <div data-testid="user-message"><div class="font-user-message">Write a wiring doc</div></div>
+          <div data-testid="assistant-message"><div class="font-claude-message">Created your guide.</div></div>
+        </main>
+        <section data-testid="artifact-viewer">
+          <header>
+            <h2 data-testid="artifact-title">wiring-guide</h2>
+            <button type="button">Copy</button>
+          </header>
+          <div data-testid="artifact-content" class="prose">
+            <h1>NetPulse Wiring</h1>
+            <p>Connect VCC to 3V3.</p>
+          </div>
+        </section>
+      </body></html>
+    `;
+    const doc = parseFixture(html);
+    const result = extractClaudeFromDocument(doc, 'https://claude.ai/chat/art-1');
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+
+    expect(result.artifacts).toHaveLength(1);
+    expect(result.artifacts?.[0]?.name).toBe('wiring-guide.md');
+    expect(result.artifacts?.[0]?.content).toContain('NetPulse Wiring');
+    expect(result.artifacts?.[0]?.content).toContain('Connect VCC to 3V3.');
+    expect(result.artifacts?.[0]?.content).not.toContain('Copy');
+  });
 });

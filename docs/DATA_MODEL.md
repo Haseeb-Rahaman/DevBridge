@@ -9,10 +9,10 @@ This document records the **actual implemented IndexedDB v2 schema and TypeScrip
 3. **All persistence goes through repository interfaces (`IMPLEMENTED M1/M2`).** IndexedDB APIs stay confined to `src/storage/`.
 4. **AI output is never ground truth (`CONFIRMED`).** Decision approval in M4 will require explicit user action and timestamp.
 
-## 2. Actual implemented IndexedDB schema (`DB_VERSION = 3`)
+## 2. Actual implemented IndexedDB schema (`DB_VERSION = 4`)
 
-Database name: `devbridge_db` (`DEFAULT_DB_NAME`), `DB_VERSION = 3` (`src/storage/db.ts`).
-Migrations `v1 -> v2 -> v3` (`applySchemaMigration`) preserve all existing `v1`/`v2` records without modification and abort the upgrade transaction safely on any error.
+Database name: `devbridge_db` (`DEFAULT_DB_NAME`), `DB_VERSION = 4` (`src/storage/db.ts`).
+Migrations `v1 -> v2 -> v3 -> v4` (`applySchemaMigration`) preserve all existing records without modification and abort the upgrade transaction safely on any error.
 
 ### Store 1: `projects` (`keyPath: 'id'`, index: `by_updatedAt`)
 Defined in `src/domain/project.ts` (`PROJECT_SCHEMA_VERSION = 1`):
@@ -81,18 +81,24 @@ Defined in `src/domain/mark.ts` (`MARK_SCHEMA_VERSION = 1`):
 - `statement: string`, `userNote: string` (user-authored overlays)
 - `approvedAt?`, `rejectedAt?`, `supersededBy?`, `supersededAt?`, `createdAt`, `updatedAt`, `schemaVersion: 1`
 
+### Store 6: `files` (`keyPath: 'id'`, indexes: `by_projectId`, `by_conversationId`, `by_contentHash`) — Added in `DB_VERSION = 4`
+Defined in `src/domain/projectFile.ts` (`PROJECT_FILE_SCHEMA_VERSION = 1`):
+- `id`, `projectId`, `name`, `mimeType`, `content` (CRLF-normalized text), `contentHash` (SHA-256 hex of `${lowercaseName}\u0000${content}`), `sizeBytes`
+- `source: 'chatgpt' | 'claude' | 'gemini' | 'upload' | 'other'`, `sourceLabel?`, `conversationId?`
+- `createdAt`, `updatedAt`, `schemaVersion: 1`
+
 ## 3. Deduplication, immutability, and deletion semantics (`IMPLEMENTED M2–M4`)
 
 - **Identical repeated capture:** Matching `existingConversation.contentFingerprint === fingerprint` returns `outcome: 'unchanged'` and writes **zero** new `Message` or `CaptureSnapshot` records.
 - **Repeated identical messages inside one thread** (e.g. `"continue"` at two turns): Matched by `(role, contentHash, occurrenceIndex)` so distinct turns stay distinct in the same capture and are reused without duplication on subsequent captures.
 - **Appended or modified conversations:** Existing unchanged messages are reused by ID; edited/new turns create new immutable `Message` rows and a new `CaptureSnapshot` (`'appended'` or `'modified'`). Prior snapshots remain queryable via `getConversationMessages(conversationId, captureId)` without overwriting old text.
-- **Cascade deletion (`IMPLEMENTED M2–M4`):** Deleting a project (`IndexedDBProjectRepository.deleteProject`) or conversation (`IndexedDBConversationRepository.deleteConversation`) atomically deletes all dependent records across `projects`, `conversations`, `captures`, `messages`, and `marks`.
+- **Cascade deletion (`IMPLEMENTED M2–M4`):** Deleting a project (`IndexedDBProjectRepository.deleteProject`) or conversation (`IndexedDBConversationRepository.deleteConversation`) atomically deletes all dependent records across `projects`, `conversations`, `captures`, `messages`, `marks`, and `files`.
 
 ## 4. Backup format (`DevBridgeBackup`, `IMPLEMENTED M2–M4`)
 
 Defined in `src/domain/backup.ts` (`BACKUP_APP_ID = 'devbridge'`, `BACKUP_SCHEMA_VERSION = 1`):
 - Root fields: `app`, `backupSchemaVersion`, `exportedAt`, `dbVersion`, `data`.
-- `data` contains `{ projects, conversations, captures, messages, marks }` (`marks` optional on import for backward compatibility with `v2` backups).
+- `data` contains `{ projects, conversations, captures, messages, marks, files }` (`marks` and `files` optional on import for backward compatibility with `v2`/`v3` backups).
 - Strict validation rejects invalid JSON, wrong `app` or `backupSchemaVersion`, duplicate project IDs/names, invalid URLs/roles/platforms/timestamps, and dangling foreign-key references before touching IndexedDB.
 - Restore supports explicit user-confirmed strategies: `'skip'`, `'merge'`, and `'overwrite'` (atomic clear-and-write inside a single `readwrite` transaction).
 

@@ -6,6 +6,7 @@ import { buildCapturePlan } from '../domain/conversation';
 import { createProjectRecord } from '../domain/project';
 import { IndexedDBBackupRepository } from '../storage/backupRepository';
 import { IndexedDBConversationRepository } from '../storage/conversationRepository';
+import { IndexedDBFileRepository } from '../storage/fileRepository';
 import { IndexedDBMarkRepository } from '../storage/markRepository';
 import {
   IndexedDBProjectRepository,
@@ -31,9 +32,10 @@ describe('App project management workflow', () => {
     const projectRepo = new IndexedDBProjectRepository(dbName);
     const convRepo = new IndexedDBConversationRepository(dbName);
     const markRepo = new IndexedDBMarkRepository(dbName);
+    const fileRepo = new IndexedDBFileRepository(dbName);
     const backupRepo = new IndexedDBBackupRepository(dbName);
-    openRepos.push(projectRepo, convRepo, markRepo, backupRepo);
-    return { projectRepo, convRepo, markRepo, backupRepo };
+    openRepos.push(projectRepo, convRepo, markRepo, fileRepo, backupRepo);
+    return { projectRepo, convRepo, markRepo, fileRepo, backupRepo };
   }
 
   afterEach(() => {
@@ -63,6 +65,7 @@ describe('App project management workflow', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bridge Core' })).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
     const briefInput = screen.getByLabelText('Project brief');
     await user.clear(briefInput);
     await user.type(briefInput, 'Updated local brief');
@@ -77,6 +80,7 @@ describe('App project management workflow', () => {
     render(<App repository={repo2} />);
 
     expect(await screen.findByRole('heading', { name: 'Bridge Core' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
     expect(screen.getByLabelText('Project brief')).toHaveValue('Updated local brief');
   });
 
@@ -92,6 +96,7 @@ describe('App project management workflow', () => {
 
     const targetBtn = await screen.findByRole('button', { name: /Target Project/i });
     await user.click(targetBtn);
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
 
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     const renameInput = screen.getByLabelText('Project name');
@@ -231,6 +236,7 @@ describe('App project management workflow', () => {
     );
 
     await screen.findByRole('heading', { name: 'Alpha' });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
     await user.click(screen.getByRole('button', { name: 'Backup & Restore' }));
 
     const fileInput = screen.getByLabelText('Select backup JSON file');
@@ -335,7 +341,8 @@ describe('App project management workflow', () => {
     );
 
     expect(await screen.findByText('No projects yet')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save chat' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Save / Paste chat' }));
 
     // Streaming refusal saves nothing.
     await user.click(screen.getByRole('button', { name: 'Capture current AI chat' }));
@@ -387,7 +394,8 @@ describe('App project management workflow', () => {
     );
 
     await screen.findByRole('heading', { name: 'Paste Target' });
-    await user.click(screen.getByRole('button', { name: 'Save chat' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Save / Paste chat' }));
     await user.click(screen.getByRole('tab', { name: 'Paste transcript' }));
 
     await user.click(screen.getByRole('button', { name: 'Preview transcript' }));
@@ -444,6 +452,7 @@ describe('App project management workflow', () => {
 
     const alphaButton = await screen.findByRole('button', { name: /Ledger Alpha/i });
     await user.click(alphaButton);
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
 
     await user.click(await screen.findByRole('button', { name: /Persistence Architecture/i }));
     await screen.findByText('Use IndexedDB v3 in v0.1.');
@@ -505,7 +514,7 @@ describe('App project management workflow', () => {
   it('builds cross-platform continuity packages, handles composer-insert fallback, searches, and reviews agent proposals', async () => {
     const user = userEvent.setup();
     const dbName = uniqueDbName('continuity_ui');
-    const { projectRepo, convRepo, markRepo, backupRepo } = makeRepos(dbName);
+    const { projectRepo, convRepo, markRepo, fileRepo, backupRepo } = makeRepos(dbName);
 
     const project = await projectRepo.createProject({
       name: 'Unified Continuity',
@@ -560,12 +569,14 @@ describe('App project management workflow', () => {
         repository={projectRepo}
         conversationRepository={convRepo}
         markRepository={markRepo}
+        fileRepository={fileRepo}
         backupRepository={backupRepo}
         onInsertComposer={mockInsertComposer}
       />,
     );
 
     expect(await screen.findByRole('heading', { name: 'Unified Continuity' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
 
     // Agent proposal shows clearly in Decision ledger as proposed (never auto-approved).
     expect(await screen.findByText('Agent proposal (antigravity)')).toBeInTheDocument();
@@ -604,10 +615,10 @@ describe('App project management workflow', () => {
     });
   });
 
-  it('supports 2-click Quick Sync workflow across ChatGPT and Gemini without losing history', async () => {
+  it('supports 1-click Quick Sync, Shared Project Files & Claude Artifacts across ChatGPT, Claude, and Gemini', async () => {
     const user = userEvent.setup();
-    const dbName = uniqueDbName('quick_sync');
-    const { projectRepo, convRepo, markRepo, backupRepo } = makeRepos(dbName);
+    const dbName = uniqueDbName('quick_sync_files');
+    const { projectRepo, convRepo, markRepo, fileRepo, backupRepo } = makeRepos(dbName);
 
     await projectRepo.createProject({
       name: 'IoT Plant Monitor',
@@ -623,7 +634,9 @@ describe('App project management workflow', () => {
         repository={projectRepo}
         conversationRepository={convRepo}
         markRepository={markRepo}
+        fileRepository={fileRepo}
         backupRepository={backupRepo}
+        onDetectActivePlatform={async () => 'gemini'}
         onCaptureTab={async () => {
           captureTurn += 1;
           if (captureTurn === 1) {
@@ -639,8 +652,34 @@ describe('App project management workflow', () => {
               extractedAt: '2026-10-12T10:05:00.000Z',
               messages: [
                 { order: 0, role: 'user' as const, text: 'Give me IoT project ideas.' },
-                { order: 1, role: 'assistant' as const, text: 'Idea 2: ESP32 Smart Plant Monitor.' },
+                {
+                  order: 1,
+                  role: 'assistant' as const,
+                  text: [
+                    'Idea 2: ESP32 Smart Plant Monitor.',
+                    'Use `config.h`:',
+                    '```cpp',
+                    '#define SOIL_PIN 34',
+                    '#define SAMPLE_MS 5000',
+                    '```',
+                  ].join('\n'),
+                },
               ],
+            };
+          }
+          if (captureTurn === 2) {
+            return {
+              kind: 'extracted' as const,
+              platform: 'claude' as const,
+              extractorVersion: 'm5-claude-1' as const,
+              strategy: 'testid_turns' as const,
+              title: 'Claude Wiring Doc',
+              sourceUrl: 'https://claude.ai/chat/iot-claude-1',
+              externalId: 'iot-claude-1',
+              status: 'complete' as const,
+              extractedAt: '2026-10-12T10:08:00.000Z',
+              messages: [{ order: 0, role: 'assistant' as const, text: 'Generated your wiring guide.' }],
+              artifacts: [{ name: 'wiring-guide.md', content: '# Wiring\nConnect VCC to 3V3.' }],
             };
           }
           return {
@@ -651,7 +690,8 @@ describe('App project management workflow', () => {
             title: 'IoT BOM Check',
             sourceUrl: 'https://gemini.google.com/app/iot-2',
             externalId: 'iot-2',
-            status: 'complete' as const,
+            status: 'partial' as const,
+            partialReason: 'Earlier turns scrolled out.',
             extractedAt: '2026-10-12T10:10:00.000Z',
             messages: [
               {
@@ -683,37 +723,48 @@ describe('App project management workflow', () => {
       />,
     );
 
-    // Quick Sync bar appears immediately when project is selected.
+    // Quick Sync bar + Simple Mode tabs appear immediately when project is selected.
     expect(await screen.findByRole('region', { name: 'Quick Sync' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Timeline' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
 
-    // 1. Save open ChatGPT tab via 2 clicks (Save open AI chat -> Confirm save).
-    await user.click(screen.getByRole('button', { name: '1. Save open AI chat' }));
-    const confirmBtn = await screen.findByRole('button', { name: 'Confirm save to IoT Plant Monitor' });
-    await user.click(confirmBtn);
-
-    // Conversation library refreshes immediately with the captured ChatGPT chat.
+    // 1. Complete ChatGPT chat saves in 1 CLICK (no second confirm step) and extracts config.h.
+    await user.click(screen.getByRole('button', { name: 'Save chat' }));
     expect(await screen.findByText('IoT Brainstorm')).toBeInTheDocument();
+    expect(await screen.findByText(/\+ 1 file\(s\) saved to Files tab/i)).toBeInTheDocument();
 
-    // 2. Load context into Gemini -> shows copy fallback if composer not ready.
-    await user.click(screen.getByRole('button', { name: '2. Load context into open AI' }));
+    // 2. Load context into Gemini -> copies fallback on failure, then injects ChatGPT history + config.h cleanly.
+    await user.click(screen.getByRole('button', { name: 'Load context' }));
     expect(
       await screen.findByText(/Gemini composer was not found on active tab/i),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy context instead' })).toBeInTheDocument();
 
-    // Retry insert once Gemini composer is focused -> succeeds with full ChatGPT history (never auto-sent).
-    await user.click(screen.getByRole('button', { name: '2. Load context into open AI' }));
-    expect(await screen.findByText(/Loaded 2 message\(s\)/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load context' }));
+    expect(await screen.findByText(/Loaded 2 message\(s\), 1 file\(s\)/i)).toBeInTheDocument();
     expect(insertedPrompts).toHaveLength(1);
     expect(insertedPrompts[0].text).toContain('Continue helping me with "IoT Plant Monitor"');
-    expect(insertedPrompts[0].text).toContain('Idea 2: ESP32 Smart Plant Monitor.');
+    expect(insertedPrompts[0].text).toContain('Target destination: Gemini composer');
+    expect(insertedPrompts[0].text).toContain('## Shared Project Files');
+    expect(insertedPrompts[0].text).toContain('config.h');
+    expect(insertedPrompts[0].text).toContain('#define SOIL_PIN 34');
     expect(insertedPrompts[0].text).toContain('--- MY NEXT QUESTION / TASK ---');
 
-    // Save Gemini follow-up too, verifying second capture also appears immediately.
-    await user.click(screen.getByRole('button', { name: '1. Save open AI chat' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Confirm save to IoT Plant Monitor' }),
-    );
+    // 3. Claude session with open Artifact saves both chat + wiring-guide.md in 1 click.
+    await user.click(screen.getByRole('button', { name: 'Save chat' }));
+    expect(await screen.findByText('Claude Wiring Doc')).toBeInTheDocument();
+
+    // Files tab lets user verify both saved files + add a doc manually.
+    await user.click(screen.getByRole('tab', { name: 'Files' }));
+    expect(await screen.findByText('config.h')).toBeInTheDocument();
+    expect(screen.getByText('wiring-guide.md')).toBeInTheDocument();
+    expect(screen.getAllByText('Saved ✓').length).toBeGreaterThanOrEqual(2);
+
+    // 4. Partial capture on Gemini still asks explicit confirmation before saving.
+    await user.click(screen.getByRole('button', { name: 'Save chat' }));
+    const confirmPartialBtn = await screen.findByRole('button', { name: 'Confirm save (partial)' });
+    await user.click(confirmPartialBtn);
+    await user.click(screen.getByRole('tab', { name: 'Timeline' }));
     expect(await screen.findByText('IoT BOM Check')).toBeInTheDocument();
   });
 });

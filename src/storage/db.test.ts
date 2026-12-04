@@ -3,6 +3,7 @@ import {
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DB_VERSION,
+  FILES_STORE,
   MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
@@ -141,8 +142,9 @@ describe('IndexedDB v1 to v2 migration', () => {
     v2Db.close();
 
     const v3Db = await openDatabase(dbName);
-    expect(v3Db.version).toBe(3);
+    expect(v3Db.version).toBe(DB_VERSION);
     expect(v3Db.objectStoreNames.contains(MARKS_STORE)).toBe(true);
+    expect(v3Db.objectStoreNames.contains(FILES_STORE)).toBe(true);
 
     const verifyTx = v3Db.transaction([PROJECTS_STORE, MESSAGES_STORE, MARKS_STORE], 'readonly');
     const projects = await requestToPromise(

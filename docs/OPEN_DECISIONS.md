@@ -112,7 +112,11 @@ Each item lists the question, why it matters, options, recommendation (`[REC]`, 
 ### New Open Decisions Identified During M1–M2 Reconciliation
 
 ## OD-21 M3 extension surface, permissions, and `CaptureSnapshot` schema
-- **Status:** **Resolved by owner for M3.** Popup (`action.default_popup`), `"permissions": ["activeTab", "scripting"]`, zero permanent `host_permissions`, no service worker or `sidePanel`, and `DB_VERSION = 2` retained.
+- **Status:** **Resolved by owner for M3 & updated by owner approval (`sidePanel`):** Upgraded from popup-only (`activeTab`, `scripting`) to docked Chrome Side Panel (`"permissions": ["activeTab", "scripting", "sidePanel"]`, `side_panel.default_path: "index.html"`, and minimal `public/service-worker.js` setting `openPanelOnActionClick: true`). Zero permanent `host_permissions` and zero network/auto-send behavior retained.
+
+## OD-25 Project Shared Files (`DB_VERSION = 4`), Claude Artifact extraction, and Simple Mode UX
+- **Why:** Users switching across ChatGPT, Gemini, and Claude need generated docs/code files (including Claude Artifacts) shared across platforms and easily verifiable in one place without popup clutter.
+- **Status:** **Approved by owner.** Added `files` IndexedDB object store (`DB_VERSION = 4` in `src/storage/db.ts`, `IndexedDBFileRepository` in `src/storage/fileRepository.ts`), atomic cascade delete & JSON backup compatibility, Claude Artifact + named code-file extraction, automatic inclusion in context packages, and Simple Mode (`Timeline` / `Files` tabs + `Advanced` drawer for power tools).
 
 ## OD-22 M4 `Mark` schema and evidence anchoring (`DB_VERSION = 3`)
 - **Why:** Anchoring `Mark` records with copied evidence (`textSnapshot`, `contentHash`, `captureId`, `conversationId`, `messageId`) preserves provenance across re-captures, exports, and migrations.

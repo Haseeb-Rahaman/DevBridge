@@ -28,6 +28,12 @@ import {
   validateProjectName,
   validateProjectStringList,
 } from './project';
+import {
+  ProjectFile,
+  isValidProjectFileSource,
+  normalizeProjectFileContent,
+  normalizeProjectFileName,
+} from './projectFile';
 
 export const BACKUP_APP_ID = 'devbridge';
 export const BACKUP_SCHEMA_VERSION = 1;
@@ -40,6 +46,7 @@ export interface BackupDataSnapshot {
   captures: CaptureSnapshot[];
   messages: Message[];
   marks?: Mark[];
+  files?: ProjectFile[];
 }
 
 export interface DevBridgeBackup {
@@ -64,6 +71,7 @@ export interface BackupImportPreview {
     captures: number;
     messages: number;
     marks: number;
+    files?: number;
   };
   conflictingProjects: ProjectConflict[];
   conflictingConversationsCount: number;
@@ -83,6 +91,7 @@ export interface RestoreSummary {
   addedCaptures: number;
   addedMessages: number;
   addedMarks: number;
+  addedFiles?: number;
 }
 
 export class BackupValidationError extends Error {
@@ -581,6 +590,66 @@ function validateMarkRecord(
   };
 }
 
+function validateProjectFileRecord(
+  raw: unknown,
+  index: number,
+  projectIds: Set<string>,
+): ProjectFile {
+  if (!isRecord(raw)) {
+    throw new BackupValidationError(`File at index ${index} must be an object.`);
+  }
+  if (!isNonEmptyString(raw.id)) {
+    throw new BackupValidationError(`File at index ${index} is missing a valid id.`);
+  }
+  if (!isNonEmptyString(raw.projectId) || !projectIds.has(raw.projectId)) {
+    throw new BackupValidationError(`File "${raw.id}" references missing projectId.`);
+  }
+  if (!isNonEmptyString(raw.name) || typeof raw.content !== 'string') {
+    throw new BackupValidationError(`File "${raw.id}" has invalid name or content.`);
+  }
+  if (!isValidProjectFileSource(raw.source)) {
+    throw new BackupValidationError(`File "${raw.id}" has invalid source.`);
+  }
+  if (!isNonEmptyString(raw.contentHash)) {
+    throw new BackupValidationError(`File "${raw.id}" is missing a valid contentHash.`);
+  }
+  if (!isValidIsoTimestamp(raw.createdAt) || !isValidIsoTimestamp(raw.updatedAt)) {
+    throw new BackupValidationError(`File "${raw.id}" has invalid timestamps.`);
+  }
+  if (typeof raw.schemaVersion !== 'number' || !Number.isInteger(raw.schemaVersion) || raw.schemaVersion < 1) {
+    throw new BackupValidationError(`File "${raw.id}" has an invalid schemaVersion.`);
+  }
+  const normalizedContent = normalizeProjectFileContent(raw.content);
+  const sizeBytes =
+    typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) && raw.sizeBytes >= 0
+      ? raw.sizeBytes
+      : new TextEncoder().encode(normalizedContent).length;
+  return {
+    id: raw.id,
+    projectId: raw.projectId,
+    name: normalizeProjectFileName(raw.name),
+    mimeType:
+      typeof raw.mimeType === 'string' && raw.mimeType.trim()
+        ? raw.mimeType.trim()
+        : 'text/plain',
+    content: normalizedContent,
+    contentHash: raw.contentHash,
+    sizeBytes,
+    source: raw.source,
+    sourceLabel:
+      typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim()
+        ? raw.sourceLabel.trim()
+        : undefined,
+    conversationId:
+      typeof raw.conversationId === 'string' && raw.conversationId.trim()
+        ? raw.conversationId.trim()
+        : undefined,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    schemaVersion: raw.schemaVersion,
+  };
+}
+
 export function createBackupPayload(
   snapshot: BackupDataSnapshot,
   dbVersion: number,
@@ -597,6 +666,7 @@ export function createBackupPayload(
       captures: [...snapshot.captures],
       messages: [...snapshot.messages],
       marks: [...(snapshot.marks ?? [])],
+      files: [...(snapshot.files ?? [])],
     },
   };
 }
@@ -636,6 +706,7 @@ export function parseAndValidateBackup(rawJson: string): DevBridgeBackup {
     captures: rawCaptures,
     messages: rawMessages,
     marks: rawMarks,
+    files: rawFiles,
   } = parsed.data;
 
   if (
@@ -643,10 +714,11 @@ export function parseAndValidateBackup(rawJson: string): DevBridgeBackup {
     !Array.isArray(rawConversations) ||
     !Array.isArray(rawCaptures) ||
     !Array.isArray(rawMessages) ||
-    (rawMarks !== undefined && !Array.isArray(rawMarks))
+    (rawMarks !== undefined && !Array.isArray(rawMarks)) ||
+    (rawFiles !== undefined && !Array.isArray(rawFiles))
   ) {
     throw new BackupValidationError(
-      'Backup data must contain projects, conversations, captures, and messages arrays (and marks array if present).',
+      'Backup data must contain projects, conversations, captures, and messages arrays (and marks/files arrays if present).',
     );
   }
 
@@ -747,6 +819,18 @@ export function parseAndValidateBackup(rawJson: string): DevBridgeBackup {
     }
   }
 
+  const files: ProjectFile[] = [];
+  const fileIds = new Set<string>();
+  const filesArray = rawFiles ?? [];
+  for (let i = 0; i < filesArray.length; i += 1) {
+    const file = validateProjectFileRecord(filesArray[i], i, projectIds);
+    if (fileIds.has(file.id)) {
+      throw new BackupValidationError(`Duplicate file id "${file.id}" in backup.`);
+    }
+    fileIds.add(file.id);
+    files.push(file);
+  }
+
   return {
     app: BACKUP_APP_ID,
     backupSchemaVersion: BACKUP_SCHEMA_VERSION,
@@ -758,6 +842,7 @@ export function parseAndValidateBackup(rawJson: string): DevBridgeBackup {
       captures,
       messages,
       marks,
+      files,
     },
   };
 }
@@ -808,6 +893,7 @@ export function previewBackupImport(
       captures: backup.data.captures.length,
       messages: backup.data.messages.length,
       marks: backup.data.marks?.length ?? 0,
+      files: backup.data.files?.length ?? 0,
     },
     conflictingProjects,
     conflictingConversationsCount,
@@ -830,6 +916,7 @@ export function planBackupRestore(
   const captureMap = new Map(existing.captures.map((c) => [c.id, c]));
   const messageMap = new Map(existing.messages.map((m) => [m.id, m]));
   const markMap = new Map((existing.marks ?? []).map((m) => [m.id, m]));
+  const fileMap = new Map((existing.files ?? []).map((f) => [f.id, f]));
 
   const summary: RestoreSummary = {
     strategy,
@@ -842,6 +929,7 @@ export function planBackupRestore(
     addedCaptures: 0,
     addedMessages: 0,
     addedMarks: 0,
+    addedFiles: 0,
   };
 
   // Map incoming projectId -> target projectId (differs on name-conflict merge).
@@ -905,6 +993,11 @@ export function planBackupRestore(
       for (const [markId, mark] of markMap.entries()) {
         if (mark.projectId === oldProjectId) {
           markMap.delete(markId);
+        }
+      }
+      for (const [fileId, file] of fileMap.entries()) {
+        if (file.projectId === oldProjectId) {
+          fileMap.delete(fileId);
         }
       }
     }
@@ -1028,6 +1121,21 @@ export function planBackupRestore(
     }
   }
 
+  for (const incomingFile of backup.data.files ?? []) {
+    if (!acceptedIncomingProjectIds.has(incomingFile.projectId)) {
+      continue;
+    }
+    if (!fileMap.has(incomingFile.id)) {
+      const mappedProjectId =
+        targetProjectIdByIncoming.get(incomingFile.projectId) ?? incomingFile.projectId;
+      fileMap.set(incomingFile.id, {
+        ...incomingFile,
+        projectId: mappedProjectId,
+      });
+      summary.addedFiles = (summary.addedFiles ?? 0) + 1;
+    }
+  }
+
   return {
     nextSnapshot: {
       projects: Array.from(projectMap.values()),
@@ -1035,6 +1143,7 @@ export function planBackupRestore(
       captures: Array.from(captureMap.values()),
       messages: Array.from(messageMap.values()),
       marks: Array.from(markMap.values()),
+      files: Array.from(fileMap.values()),
     },
     summary,
   };

@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   captureActivePlatformTab,
   detectActivePlatform,
   insertIntoActivePlatformComposer,
   SupportedActivePlatform,
+  UnifiedCaptureTabResult,
 } from '../capture/platformBridge';
 import { buildContextPackage, ContextDestination } from '../domain/contextPackage';
 import { PLATFORM_LABELS, PlatformId } from '../domain/conversation';
 import { Project } from '../domain/project';
+import { extractNamedFilesFromMessages } from '../domain/projectFile';
 import { ConversationRepository } from '../storage/conversationRepository';
+import { FileRepository } from '../storage/fileRepository';
 import { MarkRepository } from '../storage/markRepository';
 import { CaptureTabFn } from './CapturePanel';
 import { InsertComposerFn } from './ContextPackagePanel';
@@ -18,85 +21,150 @@ interface QuickSyncBarProps {
   project: Project;
   conversationRepository: ConversationRepository;
   markRepository: MarkRepository;
+  fileRepository?: FileRepository;
   onCaptureTab?: CaptureTabFn;
   onDetectActivePlatform?: () => Promise<SupportedActivePlatform | null>;
   onInsertComposer?: InsertComposerFn;
   onQuickSaved: () => Promise<void>;
 }
 
-interface PendingQuickCapture {
-  platform: PlatformId;
-  title: string;
-  sourceUrl?: string;
-  externalId?: string;
-  status: 'complete' | 'partial';
-  partialReason?: string;
-  messages: Array<{ role: 'user' | 'assistant' | 'system' | 'unknown'; text: string }>;
-}
+type ExtractedTabPayload = Extract<UnifiedCaptureTabResult, { kind: 'extracted' }>;
 
 export function QuickSyncBar({
   project,
   conversationRepository,
   markRepository,
+  fileRepository,
   onCaptureTab = () => captureActivePlatformTab(),
   onDetectActivePlatform = () => detectActivePlatform(),
   onInsertComposer = (text, target) => insertIntoActivePlatformComposer(text, target),
   onQuickSaved,
 }: QuickSyncBarProps) {
   const [isBusy, setIsBusy] = useState(false);
-  const [pendingCapture, setPendingCapture] = useState<PendingQuickCapture | null>(null);
+  const [activeTabPlatform, setActiveTabPlatform] = useState<SupportedActivePlatform | null>(null);
+  const [pendingPartial, setPendingPartial] = useState<ExtractedTabPayload | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fallbackCopyText, setFallbackCopyText] = useState<string | null>(null);
 
-  async function handleInspectCurrentChat() {
+  useEffect(() => {
+    let cancelled = false;
+    const probe = () => {
+      void onDetectActivePlatform()
+        .then((detected) => {
+          if (!cancelled) setActiveTabPlatform(detected);
+        })
+        .catch(() => {
+          if (!cancelled) setActiveTabPlatform(null);
+        });
+    };
+
+    probe();
+    window.addEventListener('focus', probe);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', probe);
+    };
+  }, [onDetectActivePlatform]);
+
+  async function persistExtractedCapture(outcome: ExtractedTabPayload) {
+    const saveResult = await conversationRepository.saveCapture({
+      projectId: project.id,
+      platform: outcome.platform,
+      title: outcome.title,
+      sourceUrl: outcome.sourceUrl,
+      externalId: outcome.externalId,
+      status: outcome.status,
+      messages: outcome.messages,
+    });
+
+    let savedFilesCount = 0;
+    if (fileRepository) {
+      const filesToSave: Array<{ name: string; content: string; sourceLabel: string }> = [];
+
+      if (outcome.platform === 'claude' && outcome.artifacts) {
+        for (const artifact of outcome.artifacts) {
+          filesToSave.push({
+            name: artifact.name,
+            content: artifact.content,
+            sourceLabel: 'Claude Artifact',
+          });
+        }
+      }
+
+      const namedCodeFiles = extractNamedFilesFromMessages(
+        outcome.messages,
+        `${PLATFORM_LABELS[outcome.platform]} code file`,
+      );
+      for (const file of namedCodeFiles) {
+        if (!filesToSave.some((item) => item.name.toLowerCase() === file.name.toLowerCase())) {
+          filesToSave.push({
+            name: file.name,
+            content: file.content,
+            sourceLabel: file.sourceLabel,
+          });
+        }
+      }
+
+      for (const item of filesToSave) {
+        const res = await fileRepository.saveFile({
+          projectId: project.id,
+          name: item.name,
+          content: item.content,
+          source: outcome.platform as PlatformId,
+          sourceLabel: item.sourceLabel,
+          conversationId: saveResult.conversation.id,
+        });
+        if (res.outcome !== 'unchanged') {
+          savedFilesCount += 1;
+        }
+      }
+    }
+
+    const fileSummary =
+      savedFilesCount > 0 ? ` + ${savedFilesCount} file(s) saved to Files tab` : '';
+    setPendingPartial(null);
+    setStatusMessage(`${saveResult.explanation}${fileSummary}`);
+    await onQuickSaved();
+  }
+
+  async function handleQuickSaveClick() {
     setIsBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
     setFallbackCopyText(null);
-    setPendingCapture(null);
+    setPendingPartial(null);
     try {
       const outcome = await onCaptureTab();
       if (outcome.kind !== 'extracted') {
         setErrorMessage(outcome.reason);
         return;
       }
-      setPendingCapture({
-        platform: outcome.platform,
-        title: outcome.title,
-        sourceUrl: outcome.sourceUrl,
-        externalId: outcome.externalId,
-        status: outcome.status,
-        partialReason: outcome.partialReason,
-        messages: outcome.messages,
-      });
+      setActiveTabPlatform(outcome.platform);
+
+      // Complete captures save in 1 click; partial/truncated DOM warns for confirmation first.
+      if (outcome.status === 'partial') {
+        setPendingPartial(outcome);
+        return;
+      }
+
+      await persistExtractedCapture(outcome);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to read active AI tab.');
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to save active AI chat.');
     } finally {
       setIsBusy(false);
     }
   }
 
-  async function handleConfirmQuickSave() {
-    if (!pendingCapture) return;
+  async function handleConfirmPartialSave() {
+    if (!pendingPartial) return;
     setIsBusy(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const result = await conversationRepository.saveCapture({
-        projectId: project.id,
-        platform: pendingCapture.platform,
-        title: pendingCapture.title,
-        sourceUrl: pendingCapture.sourceUrl,
-        externalId: pendingCapture.externalId,
-        status: pendingCapture.status,
-        messages: pendingCapture.messages,
-      });
-      setPendingCapture(null);
-      setStatusMessage(result.explanation);
-      await onQuickSaved();
+      await persistExtractedCapture(pendingPartial);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to save captured chat.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to save partial chat.');
     } finally {
       setIsBusy(false);
     }
@@ -107,13 +175,16 @@ export function QuickSyncBar({
     setErrorMessage(null);
     setStatusMessage(null);
     setFallbackCopyText(null);
-    setPendingCapture(null);
+    setPendingPartial(null);
     try {
-      const [conversations, marks, activePlatform] = await Promise.all([
+      const [conversations, marks, files, activePlatform] = await Promise.all([
         conversationRepository.listConversationsByProject(project.id),
         markRepository.listMarksByProject(project.id),
+        fileRepository ? fileRepository.listFilesByProject(project.id) : Promise.resolve([]),
         onDetectActivePlatform(),
       ]);
+
+      if (activePlatform) setActiveTabPlatform(activePlatform);
 
       const destination: ContextDestination =
         activePlatform === 'gemini'
@@ -137,6 +208,7 @@ export function QuickSyncBar({
           conversations,
           messagesByConversation: new Map(msgEntries),
           marks,
+          files,
         },
         {
           outputMode: 'full_history_plus_context',
@@ -144,8 +216,13 @@ export function QuickSyncBar({
         },
       );
 
-      if (pkg.includedMessageCount === 0 && pkg.includedApprovedDecisionCount === 0 && !project.brief) {
-        setErrorMessage('Nothing saved in this project yet. Save a chat first before loading context.');
+      if (
+        pkg.includedMessageCount === 0 &&
+        pkg.includedApprovedDecisionCount === 0 &&
+        pkg.includedFileCount === 0 &&
+        !project.brief
+      ) {
+        setErrorMessage('Nothing saved in this project yet. Save a chat or add a file first.');
         return;
       }
 
@@ -169,11 +246,13 @@ export function QuickSyncBar({
         return;
       }
 
+      const filesNote =
+        pkg.includedFileCount > 0 ? `, ${pkg.includedFileCount} file(s)` : '';
       const sizeNote = pkg.exceedsDestinationGuidance
         ? ` Warning: large package (${pkg.charCount.toLocaleString()} chars).`
         : '';
       setStatusMessage(
-        `Loaded ${pkg.includedMessageCount} message(s) & ${pkg.includedApprovedDecisionCount} approved decision(s) into ${PLATFORM_LABELS[inserted.platform]}. Type your question below and press Send.${sizeNote}`,
+        `Loaded ${pkg.includedMessageCount} message(s)${filesNote} & ${pkg.includedApprovedDecisionCount} approved decision(s) into ${PLATFORM_LABELS[inserted.platform]}. Type your question below and press Send.${sizeNote}`,
       );
     } catch (err) {
       setErrorMessage(
@@ -202,17 +281,20 @@ export function QuickSyncBar({
         <div className="quick-sync-title">
           <span className="quick-sync-pill">Quick Sync</span>
           <span className="quick-sync-project">
-            Active: <strong>{project.name}</strong>
+            Project: <strong>{project.name}</strong>
           </span>
+          {activeTabPlatform && (
+            <span className="platform-badge">Tab: {PLATFORM_LABELS[activeTabPlatform]}</span>
+          )}
         </div>
         <div className="quick-sync-actions">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             disabled={isBusy}
-            onClick={() => void handleInspectCurrentChat()}
+            onClick={() => void handleQuickSaveClick()}
           >
-            {isBusy ? 'Working...' : '1. Save open AI chat'}
+            {isBusy ? 'Working...' : 'Save chat'}
           </button>
           <button
             type="button"
@@ -220,22 +302,19 @@ export function QuickSyncBar({
             disabled={isBusy}
             onClick={() => void handleSendContextToActiveAi()}
           >
-            2. Load context into open AI
+            Load context
           </button>
         </div>
       </div>
 
-      {pendingCapture && (
-        <div className="quick-sync-confirm" role="region" aria-label="Confirm quick save">
+      {pendingPartial && (
+        <div className="quick-sync-confirm" role="region" aria-label="Confirm partial save">
           <div className="quick-sync-confirm-info">
-            <span className="platform-badge">{PLATFORM_LABELS[pendingCapture.platform]}</span>
-            <strong>{pendingCapture.title}</strong>
-            <span>
-              ({pendingCapture.messages.length} msg{pendingCapture.messages.length === 1 ? '' : 's'},{' '}
-              {pendingCapture.status})
-            </span>
-            {pendingCapture.status === 'partial' && pendingCapture.partialReason && (
-              <span className="status-badge status-partial">{pendingCapture.partialReason}</span>
+            <span className="platform-badge">{PLATFORM_LABELS[pendingPartial.platform]}</span>
+            <strong>{pendingPartial.title}</strong>
+            <span>({pendingPartial.messages.length} msgs)</span>
+            {pendingPartial.partialReason && (
+              <span className="status-badge status-partial">{pendingPartial.partialReason}</span>
             )}
           </div>
           <div className="quick-sync-confirm-actions">
@@ -243,15 +322,15 @@ export function QuickSyncBar({
               type="button"
               className="btn btn-primary btn-sm"
               disabled={isBusy}
-              onClick={() => void handleConfirmQuickSave()}
+              onClick={() => void handleConfirmPartialSave()}
             >
-              Confirm save to {project.name}
+              Confirm save (partial)
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               disabled={isBusy}
-              onClick={() => setPendingCapture(null)}
+              onClick={() => setPendingPartial(null)}
             >
               Cancel
             </button>
@@ -284,6 +363,16 @@ export function QuickSyncBar({
               Copy context instead
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setErrorMessage(null);
+              setFallbackCopyText(null);
+            }}
+          >
+            Dismiss
+          </button>
         </div>
       )}
     </section>

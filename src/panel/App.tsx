@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { SupportedActivePlatform } from '../capture/platformBridge';
 import { Project, ProjectContinuityInput } from '../domain/project';
 import {
   BackupRepository,
@@ -8,6 +9,10 @@ import {
   ConversationRepository,
   IndexedDBConversationRepository,
 } from '../storage/conversationRepository';
+import {
+  FileRepository,
+  IndexedDBFileRepository,
+} from '../storage/fileRepository';
 import {
   IndexedDBMarkRepository,
   MarkRepository,
@@ -28,8 +33,10 @@ interface AppProps {
   repository?: ProjectRepository;
   conversationRepository?: ConversationRepository;
   markRepository?: MarkRepository;
+  fileRepository?: FileRepository;
   backupRepository?: BackupRepository;
   onCaptureTab?: CaptureTabFn;
+  onDetectActivePlatform?: () => Promise<SupportedActivePlatform | null>;
   onInsertComposer?: InsertComposerFn;
 }
 
@@ -37,8 +44,10 @@ export function App({
   repository: providedRepository,
   conversationRepository: providedConversationRepository,
   markRepository: providedMarkRepository,
+  fileRepository: providedFileRepository,
   backupRepository: providedBackupRepository,
   onCaptureTab,
+  onDetectActivePlatform,
   onInsertComposer,
 }: AppProps) {
   const repository = useMemo(
@@ -53,6 +62,10 @@ export function App({
     () => providedMarkRepository ?? new IndexedDBMarkRepository(),
     [providedMarkRepository],
   );
+  const fileRepository = useMemo(
+    () => providedFileRepository ?? new IndexedDBFileRepository(),
+    [providedFileRepository],
+  );
   const backupRepository = useMemo(
     () => providedBackupRepository ?? new IndexedDBBackupRepository(),
     [providedBackupRepository],
@@ -62,6 +75,7 @@ export function App({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
+  const [advancedMode, setAdvancedMode] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showBackupPanel, setShowBackupPanel] = useState(false);
   const [showCapturePanel, setShowCapturePanel] = useState(false);
@@ -289,42 +303,26 @@ export function App({
           <div className="header-actions">
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn btn-sm ${advancedMode ? 'btn-primary' : 'btn-secondary'}`}
+              aria-pressed={advancedMode}
               disabled={isBusy}
               onClick={() => {
                 setActionError(null);
-                setShowCreateForm(false);
-                setShowBackupPanel(false);
-                setShowCapturePanel((prev) => !prev);
+                setAdvancedMode((prev) => {
+                  const next = !prev;
+                  if (!next) {
+                    setShowBackupPanel(false);
+                    setShowCapturePanel(false);
+                  }
+                  return next;
+                });
               }}
             >
-              {showCapturePanel ? 'Projects' : 'Save chat'}
+              Advanced
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
-              disabled={isBusy}
-              onClick={() => {
-                setActionError(null);
-                setShowCreateForm(false);
-                setShowCapturePanel(false);
-                setShowBackupPanel((prev) => !prev);
-              }}
-            >
-              {showBackupPanel ? 'Projects' : 'Backup & Restore'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={isBusy}
-              onClick={handleOpenFullTab}
-              title="Open DevBridge in a full browser tab"
-            >
-              Full view
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               disabled={isBusy}
               onClick={() => {
                 setActionError(null);
@@ -338,6 +336,46 @@ export function App({
           </div>
         )}
       </header>
+
+      {!isLoading && !loadError && advancedMode && (
+        <div className="advanced-toolbar" role="region" aria-label="Advanced tools">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isBusy}
+            onClick={() => {
+              setActionError(null);
+              setShowCreateForm(false);
+              setShowBackupPanel(false);
+              setShowCapturePanel((prev) => !prev);
+            }}
+          >
+            {showCapturePanel ? 'Back to project' : 'Save / Paste chat'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isBusy}
+            onClick={() => {
+              setActionError(null);
+              setShowCreateForm(false);
+              setShowCapturePanel(false);
+              setShowBackupPanel((prev) => !prev);
+            }}
+          >
+            {showBackupPanel ? 'Back to project' : 'Backup & Restore'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={isBusy}
+            onClick={handleOpenFullTab}
+            title="Open DevBridge in a full browser tab"
+          >
+            Full view
+          </button>
+        </div>
+      )}
 
       {loadError ? (
         <main className="main-single">
@@ -366,6 +404,7 @@ export function App({
             onSaved={async (targetProjectId) => {
               await fetchProjects();
               setSelectedId(targetProjectId);
+              setQuickSyncVersion((v) => v + 1);
             }}
             onClose={() => setShowCapturePanel(false)}
           />
@@ -384,21 +423,21 @@ export function App({
           <div className="card empty-state">
             <h2>No projects yet</h2>
             <p>
-              Create a project to store a brief and conversation library locally on this browser.
-              All data stays on your device.
+              Create a project to save chats &amp; shared files locally in Chrome Side Panel.
+              Everything stays on your device.
             </p>
             <ol className="onboarding-steps">
               <li>
-                <strong>1. Create a project:</strong> Group discussions across ChatGPT, Gemini,
-                Claude, and your IDE cleanly by repository or topic.
+                <strong>1. Create a project:</strong> One workspace per topic across ChatGPT,
+                Gemini, and Claude.
               </li>
               <li>
-                <strong>2. Capture &amp; curate:</strong> Save full conversations chronologically and
-                approve key decisions in the Decision ledger.
+                <strong>2. Click Save chat:</strong> Saves the active conversation plus generated
+                docs/code files in 1 click.
               </li>
               <li>
-                <strong>3. Transfer context:</strong> Build a continuity package (with full
-                history + approved decisions), copy, insert into composer, or download Markdown.
+                <strong>3. Switch AI &amp; click Load context:</strong> Inserts full history +
+                shared files into the next AI chat box.
               </li>
             </ol>
             <button
@@ -415,13 +454,35 @@ export function App({
         </main>
       ) : (
         <>
+          {!showCreateForm && projects.length > 1 && (
+            <div className="project-switcher-compact">
+              <label htmlFor="compact-project-select">Project:</label>
+              <select
+                id="compact-project-select"
+                value={selectedProject?.id ?? ''}
+                onChange={(e) => {
+                  setActionError(null);
+                  setShowCreateForm(false);
+                  setSelectedId(e.target.value);
+                }}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {!showCreateForm && selectedProject && (
             <QuickSyncBar
               key={`sync-${selectedProject.id}`}
               project={selectedProject}
               conversationRepository={conversationRepository}
               markRepository={markRepository}
+              fileRepository={fileRepository}
               onCaptureTab={onCaptureTab}
+              onDetectActivePlatform={onDetectActivePlatform}
               onInsertComposer={onInsertComposer}
               onQuickSaved={async () => {
                 await fetchProjects();
@@ -498,6 +559,8 @@ export function App({
                 isBusy={isBusy}
                 conversationRepository={conversationRepository}
                 markRepository={markRepository}
+                fileRepository={fileRepository}
+                advancedMode={advancedMode}
                 externalRefreshTrigger={quickSyncVersion}
                 onLibraryChanged={() => {
                   void fetchProjects();

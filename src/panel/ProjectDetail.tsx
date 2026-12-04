@@ -10,10 +10,12 @@ import {
   validateProjectName,
 } from '../domain/project';
 import { ConversationRepository } from '../storage/conversationRepository';
+import { FileRepository } from '../storage/fileRepository';
 import { MarkRepository } from '../storage/markRepository';
 import { ContextPackagePanel, InsertComposerFn } from './ContextPackagePanel';
 import { ConversationLibrary } from './ConversationLibrary';
 import { DecisionLedgerPanel } from './DecisionLedgerPanel';
+import { ProjectFilesPanel } from './ProjectFilesPanel';
 
 interface ProjectDetailProps {
   project: Project;
@@ -21,6 +23,8 @@ interface ProjectDetailProps {
   isBusy: boolean;
   conversationRepository: ConversationRepository;
   markRepository: MarkRepository;
+  fileRepository?: FileRepository;
+  advancedMode?: boolean;
   externalRefreshTrigger?: number;
   onInsertComposer?: InsertComposerFn;
   onLibraryChanged?: () => void;
@@ -36,6 +40,8 @@ export function ProjectDetail({
   isBusy,
   conversationRepository,
   markRepository,
+  fileRepository,
+  advancedMode = false,
   externalRefreshTrigger = 0,
   onLibraryChanged,
   onRename,
@@ -44,6 +50,7 @@ export function ProjectDetail({
   onDelete,
   onInsertComposer,
 }: ProjectDetailProps) {
+  const [activeTab, setActiveTab] = useState<'timeline' | 'files'>('timeline');
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(project.name);
   const [renameTouched, setRenameTouched] = useState(false);
@@ -145,40 +152,47 @@ export function ProjectDetail({
           </form>
         ) : (
           <div className="title-row">
-            <h2>{project.name}</h2>
-            <div className="title-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={isBusy}
-                onClick={() => {
-                  setIsRenaming(true);
-                  setRenameDraft(project.name);
-                  setRenameTouched(false);
-                }}
-              >
-                Rename
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger-outline"
-                disabled={isBusy}
-                onClick={() => setConfirmingDelete(true)}
-              >
-                Delete
-              </button>
+            <div>
+              <h2>{project.name}</h2>
+              {!advancedMode && project.brief && (
+                <p className="field-hint">{project.brief}</p>
+              )}
             </div>
+            {advancedMode && (
+              <div className="title-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setIsRenaming(true);
+                    setRenameDraft(project.name);
+                    setRenameTouched(false);
+                  }}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-outline"
+                  disabled={isBusy}
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  Delete
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {confirmingDelete && (
+      {confirmingDelete && advancedMode && (
         <div className="delete-confirm" role="alertdialog" aria-labelledby="delete-confirm-title">
           <h3 id="delete-confirm-title">Delete &ldquo;{project.name}&rdquo;?</h3>
           <p>
             This permanently removes this project, its brief, and any saved conversations,
-            captures, and decision records stored under it in local browser storage. This action
-            cannot be undone.
+            captures, files, and decision records stored under it in local browser storage. This
+            action cannot be undone.
           </p>
           <div className="delete-confirm-actions">
             <button
@@ -201,188 +215,229 @@ export function ProjectDetail({
         </div>
       )}
 
-      <form className="brief-form" onSubmit={handleBriefSubmit} noValidate>
-        <div className="brief-label-row">
-          <label htmlFor="project-brief-input">Project brief</label>
-          <span className="brief-status">
-            {briefDirty
-              ? 'Unsaved changes'
-              : briefSavedNotice
-                ? 'Saved locally'
-                : 'Up to date'}
-          </span>
-        </div>
+      {advancedMode && (
+        <>
+          <form className="brief-form" onSubmit={handleBriefSubmit} noValidate>
+            <div className="brief-label-row">
+              <label htmlFor="project-brief-input">Project brief</label>
+              <span className="brief-status">
+                {briefDirty
+                  ? 'Unsaved changes'
+                  : briefSavedNotice
+                    ? 'Saved locally'
+                    : 'Up to date'}
+              </span>
+            </div>
 
-        <textarea
-          id="project-brief-input"
-          rows={6}
-          value={briefDraft}
-          placeholder="Describe your repository goals, architecture constraints, or current focus..."
-          onChange={(event) => {
-            setBriefDraft(event.target.value);
-            if (briefSavedNotice) setBriefSavedNotice(false);
-          }}
-          aria-invalid={Boolean(briefError)}
-          aria-describedby={briefError ? 'project-brief-error' : undefined}
-          disabled={isBusy}
-        />
-
-        <div className="field-meta">
-          <span
-            id="project-brief-error"
-            className={briefError ? 'field-error' : 'field-hint'}
-            role={briefError ? 'alert' : undefined}
-          >
-            {briefError ?? 'Stored locally in IndexedDB on this browser profile.'}
-          </span>
-          <span className="char-count">
-            {normalizeProjectBrief(briefDraft).length}/{PROJECT_BRIEF_MAX_LENGTH}
-          </span>
-        </div>
-
-        <div className="form-actions">
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isBusy || !briefDirty || Boolean(briefError)}
-          >
-            {isBusy ? 'Saving...' : 'Save brief'}
-          </button>
-          {briefDirty && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={isBusy}
-              onClick={() => setBriefDraft(project.brief)}
-            >
-              Discard changes
-            </button>
-          )}
-        </div>
-      </form>
-
-      <div className="meta-footer">
-        <span>Created: {new Date(project.createdAt).toLocaleString()}</span>
-        <span>Updated: {new Date(project.updatedAt).toLocaleString()}</span>
-      </div>
-
-      {onSaveContinuity && (
-        <div className="continuity-meta-block">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setShowContinuityMeta((prev) => !prev)}
-          >
-            {showContinuityMeta
-              ? 'Hide goals, constraints & files'
-              : 'Goals, constraints, files & progress'}
-          </button>
-
-          {showContinuityMeta && (
-            <form
-              className="mark-inline-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void onSaveContinuity(project.id, {
-                  goals: goalsDraft.split('\n'),
-                  constraints: constraintsDraft.split('\n'),
-                  relevantFiles: filesDraft.split('\n'),
-                  progressSummary: progressDraft,
-                }).then((ok) => {
-                  if (ok) setContinuitySavedNotice(true);
-                });
+            <textarea
+              id="project-brief-input"
+              rows={6}
+              value={briefDraft}
+              placeholder="Describe your repository goals, architecture constraints, or current focus..."
+              onChange={(event) => {
+                setBriefDraft(event.target.value);
+                if (briefSavedNotice) setBriefSavedNotice(false);
               }}
-            >
-              <label htmlFor="continuity-goals">Project goals (one per line)</label>
-              <textarea
-                id="continuity-goals"
-                rows={2}
-                value={goalsDraft}
-                onChange={(e) => {
-                  setGoalsDraft(e.target.value);
-                  setContinuitySavedNotice(false);
-                }}
-              />
-              <label htmlFor="continuity-constraints">Constraints (one per line)</label>
-              <textarea
-                id="continuity-constraints"
-                rows={2}
-                value={constraintsDraft}
-                onChange={(e) => {
-                  setConstraintsDraft(e.target.value);
-                  setContinuitySavedNotice(false);
-                }}
-              />
-              <label htmlFor="continuity-files">Relevant files (one path per line)</label>
-              <textarea
-                id="continuity-files"
-                rows={2}
-                placeholder="src/domain/contextPackage.ts"
-                value={filesDraft}
-                onChange={(e) => {
-                  setFilesDraft(e.target.value);
-                  setContinuitySavedNotice(false);
-                }}
-              />
-              <label htmlFor="continuity-progress">Implementation progress</label>
-              <textarea
-                id="continuity-progress"
-                rows={2}
-                maxLength={PROJECT_PROGRESS_MAX_LENGTH}
-                value={progressDraft}
-                onChange={(e) => {
-                  setProgressDraft(e.target.value);
-                  setContinuitySavedNotice(false);
-                }}
-              />
-              <div className="form-actions">
-                <button type="submit" className="btn btn-primary btn-sm" disabled={isBusy}>
-                  Save continuity context
+              aria-invalid={Boolean(briefError)}
+              aria-describedby={briefError ? 'project-brief-error' : undefined}
+              disabled={isBusy}
+            />
+
+            <div className="field-meta">
+              <span
+                id="project-brief-error"
+                className={briefError ? 'field-error' : 'field-hint'}
+                role={briefError ? 'alert' : undefined}
+              >
+                {briefError ?? 'Stored locally in IndexedDB on this browser profile.'}
+              </span>
+              <span className="char-count">
+                {normalizeProjectBrief(briefDraft).length}/{PROJECT_BRIEF_MAX_LENGTH}
+              </span>
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isBusy || !briefDirty || Boolean(briefError)}
+              >
+                {isBusy ? 'Saving...' : 'Save brief'}
+              </button>
+              {briefDirty && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={isBusy}
+                  onClick={() => setBriefDraft(project.brief)}
+                >
+                  Discard changes
                 </button>
-                {continuitySavedNotice && (
-                  <span className="field-hint">Continuity metadata saved.</span>
-                )}
-              </div>
-            </form>
+              )}
+            </div>
+          </form>
+
+          <div className="meta-footer">
+            <span>Created: {new Date(project.createdAt).toLocaleString()}</span>
+            <span>Updated: {new Date(project.updatedAt).toLocaleString()}</span>
+          </div>
+
+          {onSaveContinuity && (
+            <div className="continuity-meta-block">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowContinuityMeta((prev) => !prev)}
+              >
+                {showContinuityMeta
+                  ? 'Hide goals, constraints & files'
+                  : 'Goals, constraints, files & progress'}
+              </button>
+
+              {showContinuityMeta && (
+                <form
+                  className="mark-inline-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void onSaveContinuity(project.id, {
+                      goals: goalsDraft.split('\n'),
+                      constraints: constraintsDraft.split('\n'),
+                      relevantFiles: filesDraft.split('\n'),
+                      progressSummary: progressDraft,
+                    }).then((ok) => {
+                      if (ok) setContinuitySavedNotice(true);
+                    });
+                  }}
+                >
+                  <label htmlFor="continuity-goals">Project goals (one per line)</label>
+                  <textarea
+                    id="continuity-goals"
+                    rows={2}
+                    value={goalsDraft}
+                    onChange={(e) => {
+                      setGoalsDraft(e.target.value);
+                      setContinuitySavedNotice(false);
+                    }}
+                  />
+                  <label htmlFor="continuity-constraints">Constraints (one per line)</label>
+                  <textarea
+                    id="continuity-constraints"
+                    rows={2}
+                    value={constraintsDraft}
+                    onChange={(e) => {
+                      setConstraintsDraft(e.target.value);
+                      setContinuitySavedNotice(false);
+                    }}
+                  />
+                  <label htmlFor="continuity-files">Relevant files (one path per line)</label>
+                  <textarea
+                    id="continuity-files"
+                    rows={2}
+                    placeholder="src/domain/contextPackage.ts"
+                    value={filesDraft}
+                    onChange={(e) => {
+                      setFilesDraft(e.target.value);
+                      setContinuitySavedNotice(false);
+                    }}
+                  />
+                  <label htmlFor="continuity-progress">Implementation progress</label>
+                  <textarea
+                    id="continuity-progress"
+                    rows={2}
+                    maxLength={PROJECT_PROGRESS_MAX_LENGTH}
+                    value={progressDraft}
+                    onChange={(e) => {
+                      setProgressDraft(e.target.value);
+                      setContinuitySavedNotice(false);
+                    }}
+                  />
+                  <div className="form-actions">
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={isBusy}>
+                      Save continuity context
+                    </button>
+                    {continuitySavedNotice && (
+                      <span className="field-hint">Continuity metadata saved.</span>
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
           )}
-        </div>
+
+          <ContextPackagePanel
+            key={`pkg-${project.id}`}
+            project={project}
+            conversationRepository={conversationRepository}
+            markRepository={markRepository}
+            fileRepository={fileRepository}
+            refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
+            onInsertComposer={onInsertComposer}
+          />
+
+          <DecisionLedgerPanel
+            key={`ledger-${project.id}`}
+            projectId={project.id}
+            repository={markRepository}
+            refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
+            onLedgerChanged={() => {
+              setLedgerRefreshTrigger((n) => n + 1);
+              onLibraryChanged?.();
+            }}
+          />
+        </>
       )}
 
-      <ContextPackagePanel
-        key={`pkg-${project.id}`}
-        project={project}
-        conversationRepository={conversationRepository}
-        markRepository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
-        onInsertComposer={onInsertComposer}
-      />
+      <div className="workspace-tabs" role="tablist" aria-label="Project workspace tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'timeline'}
+          className={`btn btn-sm ${activeTab === 'timeline' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('timeline')}
+        >
+          Timeline
+        </button>
+        {fileRepository && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'files'}
+            className={`btn btn-sm ${activeTab === 'files' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActiveTab('files')}
+          >
+            Files
+          </button>
+        )}
+      </div>
 
-      <DecisionLedgerPanel
-        key={`ledger-${project.id}`}
-        projectId={project.id}
-        repository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
-        onLedgerChanged={() => {
-          setLedgerRefreshTrigger((n) => n + 1);
-          onLibraryChanged?.();
-        }}
-      />
-
-      <ConversationLibrary
-        key={project.id}
-        projectId={project.id}
-        repository={conversationRepository}
-        markRepository={markRepository}
-        refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
-        onLibraryChanged={() => {
-          setLedgerRefreshTrigger((n) => n + 1);
-          onLibraryChanged?.();
-        }}
-        onMarksChanged={() => {
-          setLedgerRefreshTrigger((n) => n + 1);
-          onLibraryChanged?.();
-        }}
-      />
+      {activeTab === 'files' && fileRepository ? (
+        <ProjectFilesPanel
+          key={`files-${project.id}`}
+          projectId={project.id}
+          repository={fileRepository}
+          refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
+          onFilesChanged={() => {
+            setLedgerRefreshTrigger((n) => n + 1);
+            onLibraryChanged?.();
+          }}
+        />
+      ) : (
+        <ConversationLibrary
+          key={project.id}
+          projectId={project.id}
+          repository={conversationRepository}
+          markRepository={markRepository}
+          refreshTrigger={ledgerRefreshTrigger + externalRefreshTrigger}
+          onLibraryChanged={() => {
+            setLedgerRefreshTrigger((n) => n + 1);
+            onLibraryChanged?.();
+          }}
+          onMarksChanged={() => {
+            setLedgerRefreshTrigger((n) => n + 1);
+            onLibraryChanged?.();
+          }}
+        />
+      )}
     </section>
   );
 }

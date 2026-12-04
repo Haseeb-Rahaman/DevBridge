@@ -12,12 +12,14 @@ import {
 import { CaptureSnapshot, Conversation, Message } from '../domain/conversation';
 import { Mark } from '../domain/mark';
 import { Project } from '../domain/project';
+import { ProjectFile } from '../domain/projectFile';
 import {
   ALL_STORES,
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DB_VERSION,
   DEFAULT_DB_NAME,
+  FILES_STORE,
   MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
@@ -44,7 +46,7 @@ export interface BackupRepository {
 async function readSnapshotFromTransaction(
   tx: IDBTransaction,
 ): Promise<BackupDataSnapshot> {
-  const [projects, conversations, captures, messages, marks] = await Promise.all([
+  const [projects, conversations, captures, messages, marks, files] = await Promise.all([
     requestToPromise(
       tx.objectStore(PROJECTS_STORE).getAll() as IDBRequest<Project[]>,
       'Failed to read projects for backup.',
@@ -65,9 +67,13 @@ async function readSnapshotFromTransaction(
       tx.objectStore(MARKS_STORE).getAll() as IDBRequest<Mark[]>,
       'Failed to read decision marks for backup.',
     ),
+    requestToPromise(
+      tx.objectStore(FILES_STORE).getAll() as IDBRequest<ProjectFile[]>,
+      'Failed to read project files for backup.',
+    ),
   ]);
 
-  return { projects, conversations, captures, messages, marks };
+  return { projects, conversations, captures, messages, marks, files };
 }
 
 export class IndexedDBBackupRepository implements BackupRepository {
@@ -129,6 +135,7 @@ export class IndexedDBBackupRepository implements BackupRepository {
     const captureStore = tx.objectStore(CAPTURES_STORE);
     const messageStore = tx.objectStore(MESSAGES_STORE);
     const markStore = tx.objectStore(MARKS_STORE);
+    const fileStore = tx.objectStore(FILES_STORE);
 
     await Promise.all([
       requestToPromise(projectStore.clear(), 'Failed to update projects store.'),
@@ -136,6 +143,7 @@ export class IndexedDBBackupRepository implements BackupRepository {
       requestToPromise(captureStore.clear(), 'Failed to update captures store.'),
       requestToPromise(messageStore.clear(), 'Failed to update messages store.'),
       requestToPromise(markStore.clear(), 'Failed to update marks store.'),
+      requestToPromise(fileStore.clear(), 'Failed to update files store.'),
     ]);
 
     for (const project of nextSnapshot.projects) {
@@ -152,6 +160,9 @@ export class IndexedDBBackupRepository implements BackupRepository {
     }
     for (const mark of nextSnapshot.marks ?? []) {
       await requestToPromise(markStore.put(mark), 'Failed to restore decision mark.');
+    }
+    for (const file of nextSnapshot.files ?? []) {
+      await requestToPromise(fileStore.put(file), 'Failed to restore project file.');
     }
 
     await transactionDone(tx, 'Failed to commit backup restore.');

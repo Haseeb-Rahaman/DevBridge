@@ -6,6 +6,11 @@ export interface ClaudeExtractedMessage {
   text: string;
 }
 
+export interface ClaudeExtractedArtifact {
+  name: string;
+  content: string;
+}
+
 export type ClaudeExtractionResult =
   | { kind: 'unsupported'; reason: string }
   | { kind: 'streaming'; reason: string }
@@ -22,6 +27,7 @@ export type ClaudeExtractionResult =
       partialReason?: string;
       extractedAt: string;
       messages: ClaudeExtractedMessage[];
+      artifacts?: ClaudeExtractedArtifact[];
     };
 
 /**
@@ -225,6 +231,63 @@ export function extractClaudeFromDocument(
     clean(doc.title).replace(/\s*-\s*Claude$/i, '') ||
     'Claude Conversation';
 
+  const artifacts: ClaudeExtractedArtifact[] = [];
+  const seenArtifactKeys = new Set<string>();
+  const artifactPanelSelectors = [
+    '[data-testid="artifact-viewer"]',
+    '[data-testid="artifact-panel"]',
+    '[data-testid*="artifact-container"]',
+    '[aria-label*="Artifact" i]',
+  ].join(', ');
+  const rawPanels = Array.from(doc.querySelectorAll(artifactPanelSelectors)).filter(isVisibleNotHidden);
+  const topArtifactPanels = rawPanels.filter(
+    (panel) =>
+      !rawPanels.some((other) => other !== panel && other.contains(panel)) &&
+      !panel.closest('[data-testid="user-message"], [data-testid="assistant-message"]'),
+  );
+
+  for (const panel of topArtifactPanels) {
+    const titleEl = panel.querySelector(
+      '[data-testid*="artifact-title"], [data-testid*="title"], header h1, header h2, header h3, h1, h2',
+    );
+    const rawTitle = clean(titleEl?.textContent ?? '');
+    const contentNode =
+      panel.querySelector(
+        '[data-testid*="artifact-content"], .code-block__code, pre code, .prose, .font-claude-response',
+      ) ?? panel;
+    const contentClone = contentNode.cloneNode(true) as Element;
+    for (const sel of ['button', 'nav', '[role="toolbar"]', '.copy-code-button', '.sr-only']) {
+      for (const el of Array.from(contentClone.querySelectorAll(sel))) {
+        el.remove();
+      }
+    }
+    if (contentNode === panel && titleEl) {
+      const clonedTitle = contentClone.querySelector(
+        '[data-testid*="artifact-title"], [data-testid*="title"], header h1, header h2, header h3, h1, h2',
+      );
+      clonedTitle?.remove();
+    }
+    for (const br of Array.from(contentClone.querySelectorAll('br'))) {
+      br.replaceWith('\n');
+    }
+    for (const block of Array.from(contentClone.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre, tr'))) {
+      block.append('\n');
+    }
+    const rawContent = clean(contentClone.textContent ?? '');
+    if (rawContent.length > 0) {
+      const safeName = rawTitle
+        ? rawTitle.includes('.')
+          ? rawTitle
+          : `${rawTitle}.md`
+        : `claude-artifact-${artifacts.length + 1}.md`;
+      const dedupeKey = `${safeName.toLowerCase()}::${rawContent}`;
+      if (!seenArtifactKeys.has(dedupeKey)) {
+        seenArtifactKeys.add(dedupeKey);
+        artifacts.push({ name: safeName, content: rawContent });
+      }
+    }
+  }
+
   return {
     kind: 'extracted',
     platform: 'claude',
@@ -237,5 +300,6 @@ export function extractClaudeFromDocument(
     partialReason: partialReasons.length > 0 ? partialReasons.join(' ') : undefined,
     extractedAt: new Date().toISOString(),
     messages,
+    ...(artifacts.length > 0 ? { artifacts } : {}),
   };
 }

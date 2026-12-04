@@ -20,11 +20,13 @@ import {
 } from '../domain/conversation';
 import { Mark } from '../domain/mark';
 import { Project } from '../domain/project';
+import { ProjectFile } from '../domain/projectFile';
 import {
   IdeTargetClient,
   buildIdeMarkdownExport,
 } from '../formatters/contextMarkdown';
 import { ConversationRepository } from '../storage/conversationRepository';
+import { FileRepository } from '../storage/fileRepository';
 import { MarkRepository } from '../storage/markRepository';
 import { copyTextToClipboard } from './clipboard';
 
@@ -37,6 +39,7 @@ interface ContextPackagePanelProps {
   project: Project;
   conversationRepository: ConversationRepository;
   markRepository: MarkRepository;
+  fileRepository?: FileRepository;
   refreshTrigger: number;
   onInsertComposer?: InsertComposerFn;
 }
@@ -59,6 +62,7 @@ export function ContextPackagePanel({
   project,
   conversationRepository,
   markRepository,
+  fileRepository,
   refreshTrigger,
   onInsertComposer = (text, target) => insertIntoActivePlatformComposer(text, target),
 }: ContextPackagePanelProps) {
@@ -69,6 +73,7 @@ export function ContextPackagePanel({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messagesByConv, setMessagesByConv] = useState<Map<string, Message[]>>(new Map());
   const [marks, setMarks] = useState<Mark[]>([]);
+  const [files, setFiles] = useState<ProjectFile[]>([]);
 
   const [outputMode, setOutputMode] = useState<ContextOutputMode>('full_history_plus_context');
   const [destination, setDestination] = useState<ContextDestination>('clipboard');
@@ -99,8 +104,9 @@ export function ContextPackagePanel({
     void Promise.all([
       conversationRepository.listConversationsByProject(project.id),
       markRepository.listMarksByProject(project.id),
+      fileRepository ? fileRepository.listFilesByProject(project.id) : Promise.resolve([]),
     ])
-      .then(async ([convList, markList]) => {
+      .then(async ([convList, markList, fileList]) => {
         const msgEntries = await Promise.all(
           convList.map(async (conv) => {
             const msgs = await conversationRepository.getConversationMessages(conv.id);
@@ -111,6 +117,7 @@ export function ContextPackagePanel({
         setConversations(convList);
         setMessagesByConv(new Map(msgEntries));
         setMarks(markList);
+        setFiles(fileList);
         setLoadError(null);
       })
       .catch((error: unknown) => {
@@ -130,7 +137,7 @@ export function ContextPackagePanel({
     return () => {
       cancelled = true;
     };
-  }, [conversationRepository, isOpen, markRepository, project.id, refreshTrigger]);
+  }, [conversationRepository, fileRepository, isOpen, markRepository, project.id, refreshTrigger]);
 
   const approvedDecisions = useMemo(
     () => marks.filter((m) => m.kind === 'decision_candidate' && m.status === 'approved'),
@@ -159,6 +166,7 @@ export function ContextPackagePanel({
         conversations,
         messagesByConversation: messagesByConv,
         marks,
+        files,
       },
       {
         outputMode,
@@ -182,6 +190,7 @@ export function ContextPackagePanel({
     dateFrom,
     dateTo,
     destination,
+    files,
     includeGoalsAndConstraints,
     includeProgress,
     includeRelevantFiles,
@@ -261,6 +270,7 @@ export function ContextPackagePanel({
         conversations,
         messagesByConversation: messagesByConv,
         marks,
+        files,
       },
       ideTarget,
       {

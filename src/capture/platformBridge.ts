@@ -159,9 +159,27 @@ export function validateUnifiedExtractionPayload(
     };
   });
 
+  let artifacts: Array<{ name: string; content: string }> | undefined;
+  if (Array.isArray(payload.artifacts)) {
+    const validArtifacts = payload.artifacts
+      .filter(
+        (item): item is { name: string; content: string } =>
+          isRecord(item) &&
+          typeof item.name === 'string' &&
+          item.name.trim().length > 0 &&
+          typeof item.content === 'string' &&
+          item.content.trim().length > 0,
+      )
+      .map((item) => ({ name: item.name.trim(), content: item.content }));
+    if (validArtifacts.length > 0) {
+      artifacts = validArtifacts;
+    }
+  }
+
   return {
     ...(payload as unknown as UnifiedExtractionResult),
     messages,
+    ...(artifacts ? { artifacts } : {}),
   } as UnifiedExtractionResult;
 }
 

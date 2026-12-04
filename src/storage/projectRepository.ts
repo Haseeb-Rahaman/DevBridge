@@ -12,6 +12,7 @@ import {
   CAPTURES_STORE,
   CONVERSATIONS_STORE,
   DEFAULT_DB_NAME,
+  FILES_STORE,
   MARKS_STORE,
   MESSAGES_STORE,
   PROJECTS_STORE,
@@ -184,7 +185,7 @@ export class IndexedDBProjectRepository implements ProjectRepository {
   async deleteProject(id: string): Promise<void> {
     const db = await this.getDb();
     const tx = db.transaction(
-      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE, MARKS_STORE],
+      [PROJECTS_STORE, CONVERSATIONS_STORE, CAPTURES_STORE, MESSAGES_STORE, MARKS_STORE, FILES_STORE],
       'readwrite',
     );
     const projectStore = tx.objectStore(PROJECTS_STORE);
@@ -197,6 +198,12 @@ export class IndexedDBProjectRepository implements ProjectRepository {
       throw new ProjectNotFoundError(id);
     }
 
+    await deleteByIndex(
+      tx.objectStore(FILES_STORE),
+      'by_projectId',
+      id,
+      'Failed to delete project files.',
+    );
     await deleteByIndex(
       tx.objectStore(MARKS_STORE),
       'by_projectId',
