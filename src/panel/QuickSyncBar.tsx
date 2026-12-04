@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   captureActivePlatformTab,
+  detectActivePlatform,
   insertIntoActivePlatformComposer,
+  SupportedActivePlatform,
 } from '../capture/platformBridge';
-import { buildContextPackage } from '../domain/contextPackage';
+import { buildContextPackage, ContextDestination } from '../domain/contextPackage';
 import { PLATFORM_LABELS, PlatformId } from '../domain/conversation';
 import { Project } from '../domain/project';
 import { ConversationRepository } from '../storage/conversationRepository';
@@ -17,6 +19,7 @@ interface QuickSyncBarProps {
   conversationRepository: ConversationRepository;
   markRepository: MarkRepository;
   onCaptureTab?: CaptureTabFn;
+  onDetectActivePlatform?: () => Promise<SupportedActivePlatform | null>;
   onInsertComposer?: InsertComposerFn;
   onQuickSaved: () => Promise<void>;
 }
@@ -36,6 +39,7 @@ export function QuickSyncBar({
   conversationRepository,
   markRepository,
   onCaptureTab = () => captureActivePlatformTab(),
+  onDetectActivePlatform = () => detectActivePlatform(),
   onInsertComposer = (text, target) => insertIntoActivePlatformComposer(text, target),
   onQuickSaved,
 }: QuickSyncBarProps) {
@@ -105,10 +109,20 @@ export function QuickSyncBar({
     setFallbackCopyText(null);
     setPendingCapture(null);
     try {
-      const [conversations, marks] = await Promise.all([
+      const [conversations, marks, activePlatform] = await Promise.all([
         conversationRepository.listConversationsByProject(project.id),
         markRepository.listMarksByProject(project.id),
+        onDetectActivePlatform(),
       ]);
+
+      const destination: ContextDestination =
+        activePlatform === 'gemini'
+          ? 'gemini_composer'
+          : activePlatform === 'claude'
+            ? 'claude_composer'
+            : activePlatform === 'chatgpt'
+              ? 'chatgpt_composer'
+              : 'clipboard';
 
       const msgEntries = await Promise.all(
         conversations.map(async (conv) => {
@@ -126,7 +140,7 @@ export function QuickSyncBar({
         },
         {
           outputMode: 'full_history_plus_context',
-          destination: 'chatgpt_composer',
+          destination,
         },
       );
 
@@ -135,9 +149,20 @@ export function QuickSyncBar({
         return;
       }
 
-      const inserted = await onInsertComposer(pkg.text);
+      const targetLabel = activePlatform ? PLATFORM_LABELS[activePlatform] : 'this assistant';
+      const promptReadyText = [
+        `Continue helping me with "${project.name}" using the cross-platform context below.`,
+        `Do not summarize the context unless I ask — read it for background and answer my request at the bottom (${targetLabel}).`,
+        '',
+        pkg.text.trimEnd(),
+        '',
+        '--- MY NEXT QUESTION / TASK ---',
+        '',
+      ].join('\n');
+
+      const inserted = await onInsertComposer(promptReadyText);
       if (!inserted.ok) {
-        setFallbackCopyText(pkg.text);
+        setFallbackCopyText(promptReadyText);
         setErrorMessage(
           `${inserted.reason} Use Copy instead and paste directly into your AI prompt.`,
         );

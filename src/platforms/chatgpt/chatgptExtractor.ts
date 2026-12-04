@@ -136,9 +136,27 @@ export function extractChatGptFromDocument(
         continue;
       }
       if (item.tagName.toLowerCase() === 'img') {
+        // Ignore web-search citation thumbnails, link preview cards, favicons, and avatars.
+        if (
+          item.closest(
+            'a[href], [data-testid*="citation"], [data-testid*="source"], [data-testid*="search"], [data-testid*="favicon"]',
+          )
+        ) {
+          continue;
+        }
         const alt = (item.getAttribute('alt') ?? '').trim();
         const cls = String(item.getAttribute('class') ?? '').toLowerCase();
-        if (cls.includes('avatar') || alt.toLowerCase().includes('avatar')) continue;
+        const w = Number(item.getAttribute('width') ?? '0');
+        const h = Number(item.getAttribute('height') ?? '0');
+        if (
+          cls.includes('avatar') ||
+          cls.includes('favicon') ||
+          alt.toLowerCase().includes('avatar') ||
+          alt.toLowerCase().includes('favicon') ||
+          (w > 0 && w <= 32 && h > 0 && h <= 32)
+        ) {
+          continue;
+        }
         const label = alt ? `[Image: ${alt}]` : '[Image attachment]';
         if (!seen.has(label)) {
           seen.add(label);
@@ -185,48 +203,201 @@ export function extractChatGptFromDocument(
       )
       .forEach((node) => node.remove());
 
-    // Normalize <pre><code> blocks cleanly and protect code indentation via placeholders.
-    const preBlocks = Array.from(clone.querySelectorAll('pre'));
+    const knownCodeHeaders = new Set([
+      'bash',
+      'sh',
+      'zsh',
+      'shell',
+      'powershell',
+      'pwsh',
+      'cmd',
+      'plain text',
+      'plaintext',
+      'text',
+      'markdown',
+      'md',
+      'json',
+      'yaml',
+      'yml',
+      'toml',
+      'xml',
+      'html',
+      'css',
+      'scss',
+      'js',
+      'javascript',
+      'ts',
+      'typescript',
+      'tsx',
+      'jsx',
+      'python',
+      'py',
+      'c',
+      'c++',
+      'cpp',
+      'c#',
+      'csharp',
+      'java',
+      'go',
+      'rust',
+      'sql',
+      'diff',
+      'ini',
+      'dockerfile',
+      'mermaid',
+    ]);
+
+    const readCodeHeaderLabel = (el: Element | null, expectedLang?: string): string => {
+      if (!el || el.querySelector('pre, code, p, ul, ol, table')) return '';
+      const raw = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!raw || raw.length > 24) return '';
+      const lower = raw.toLowerCase();
+      if (expectedLang && lower === expectedLang.toLowerCase()) return expectedLang;
+      if (knownCodeHeaders.has(lower)) return raw;
+      return '';
+    };
+
     const codePlaceholders: Array<{ token: string; rendered: string }> = [];
-    for (let i = 0; i < preBlocks.length; i += 1) {
-      const pre = preBlocks[i];
+    const registerCodeBlock = (targetNode: Element, rawCode: string, lang: string) => {
+      const normalizedLang = lang.toLowerCase().replace(/\s+/g, '');
+      const fenceLang =
+        normalizedLang === 'plaintext' || normalizedLang === 'text' ? 'text' : normalizedLang || lang;
+      const token = `__DEVBRIDGE_CODE_BLOCK_${codePlaceholders.length}__`;
+      codePlaceholders.push({
+        token,
+        rendered: `\n\`\`\`${fenceLang}\n${rawCode}\n\`\`\`\n`,
+      });
+      targetNode.textContent = `\n${token}\n`;
+    };
+
+    // Normalize <pre><code> blocks cleanly and strip adjacent code language header bars.
+    const preBlocks = Array.from(clone.querySelectorAll('pre'));
+    for (const pre of preBlocks) {
       const codeEl = pre.querySelector('code');
       const rawCode = (codeEl?.textContent ?? pre.textContent ?? '')
         .replace(/\r\n/g, '\n')
         .replace(/^\n+|\n+$/g, '');
-      const dataLang = codeEl?.getAttribute('data-code-language')?.trim();
-      const classLang = codeEl?.className?.match(/language-([a-zA-Z0-9_-]+)/)?.[1];
-      const lang = dataLang || classLang || '';
+      const dataLang = codeEl?.getAttribute('data-code-language')?.trim() ?? '';
+      const classLang = codeEl?.className?.match(/language-([a-zA-Z0-9_-]+)/)?.[1] ?? '';
+      let lang = dataLang || classLang;
 
-      // Remove sibling language header immediately preceding <pre> inside code wrapper divs.
-      const prevSibling = pre.previousElementSibling;
-      if (
-        prevSibling &&
-        lang &&
-        (prevSibling.textContent ?? '').trim().toLowerCase() === lang.toLowerCase()
-      ) {
-        prevSibling.remove();
+      for (const candidate of [pre.previousElementSibling, pre.parentElement?.previousElementSibling ?? null]) {
+        const headerMatch = readCodeHeaderLabel(candidate, lang);
+        if (headerMatch) {
+          if (!lang) lang = headerMatch;
+          candidate?.remove();
+        }
       }
 
-      const token = `__DEVBRIDGE_CODE_BLOCK_${i}__`;
-      codePlaceholders.push({
-        token,
-        rendered: `\n\`\`\`${lang}\n${rawCode}\n\`\`\`\n`,
-      });
-      pre.textContent = `\n${token}\n`;
+      registerCodeBlock(pre, rawCode, lang);
+    }
+
+    // Handle standalone block-level <code> elements (modern ChatGPT cards rendered without <pre>).
+    for (const codeEl of Array.from(clone.querySelectorAll('code'))) {
+      if (codeEl.closest('pre')) continue;
+      const dataLang = codeEl.getAttribute('data-code-language')?.trim() ?? '';
+      const classLang = codeEl.className?.match(/language-([a-zA-Z0-9_-]+)/)?.[1] ?? '';
+      const rawCode = (codeEl.textContent ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
+      const parentEl = codeEl.parentElement;
+      const parentOnlyCode =
+        parentEl &&
+        ['div', 'section'].includes(parentEl.tagName.toLowerCase()) &&
+        (parentEl.textContent ?? '').trim() === (codeEl.textContent ?? '').trim();
+
+      let headerLang = '';
+      if (parentEl && parentOnlyCode) {
+        for (const candidate of [
+          parentEl.previousElementSibling,
+          parentEl.parentElement?.previousElementSibling ?? null,
+        ]) {
+          const found = readCodeHeaderLabel(candidate, dataLang || classLang);
+          if (found) {
+            headerLang = found;
+            candidate?.remove();
+          }
+        }
+      }
+
+      if (dataLang || classLang || headerLang || (parentOnlyCode && rawCode.includes('\n'))) {
+        registerCodeBlock(codeEl, rawCode, dataLang || classLang || headerLang);
+      }
     }
 
     let bodyText: string;
     const paragraphs = Array.from(clone.querySelectorAll('p'));
     if (
       paragraphs.length > 0 &&
-      clone.querySelector('pre, ul, ol, blockquote, table, h1, h2, h3, h4, h5, h6') === null
+      clone.querySelector('pre, ul, ol, blockquote, table, h1, h2, h3, h4, h5, h6') === null &&
+      codePlaceholders.length === 0
     ) {
       bodyText = paragraphs
         .map((p) => (p.textContent ?? '').replace(/\r\n/g, '\n').trim())
         .filter((part) => part.length > 0)
         .join('\n\n');
     } else {
+      for (const br of Array.from(clone.querySelectorAll('br'))) {
+        br.replaceWith('\n');
+      }
+      for (const hr of Array.from(clone.querySelectorAll('hr'))) {
+        hr.replaceWith('\n\n---\n\n');
+      }
+      for (const table of Array.from(clone.querySelectorAll('table'))) {
+        const rows = Array.from(table.querySelectorAll('tr'));
+        const rowLines = rows
+          .map((tr) => {
+            const cells = Array.from(tr.children).filter((c) => {
+              const t = c.tagName.toLowerCase();
+              return t === 'th' || t === 'td';
+            });
+            return cells
+              .map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())
+              .join(' | ');
+          })
+          .filter((line) => line.length > 0);
+        table.replaceWith(`\n\n${rowLines.join('\n')}\n\n`);
+      }
+      for (const listEl of Array.from(clone.querySelectorAll('ul, ol'))) {
+        for (const child of Array.from(listEl.childNodes)) {
+          if (child.nodeType === 3 && !(child.textContent ?? '').trim()) {
+            child.remove();
+          }
+        }
+        const isOrdered = listEl.tagName.toLowerCase() === 'ol';
+        const items = Array.from(listEl.children).filter((c) => c.tagName.toLowerCase() === 'li');
+        items.forEach((li, index) => {
+          const innerText = (li.textContent ?? '').trim();
+          const hasPrefix = /^(?:\d+[.)]|[-*•])\s/.test(innerText);
+          if (innerText && !hasPrefix) {
+            li.prepend(isOrdered ? `${index + 1}. ` : '- ');
+          }
+          li.append('\n');
+        });
+        listEl.prepend('\n');
+        listEl.append('\n');
+      }
+      for (const li of Array.from(clone.querySelectorAll('li'))) {
+        if (!li.closest('ul, ol')) {
+          li.append('\n');
+        }
+      }
+      for (const block of Array.from(clone.querySelectorAll('h1, h2, h3, h4, h5, h6, p, blockquote'))) {
+        if (block.closest('li')) {
+          block.append('\n');
+        } else {
+          block.prepend('\n\n');
+          block.append('\n\n');
+        }
+      }
+      for (const div of Array.from(clone.querySelectorAll('div'))) {
+        if (
+          div.querySelector('div, p, ul, ol, li, table, pre, h1, h2, h3, h4, h5, h6, blockquote') ===
+            null &&
+          (div.textContent ?? '').trim().length > 0
+        ) {
+          div.append('\n');
+        }
+      }
+
       bodyText = (clone.textContent ?? '')
         .replace(/\u200b/g, '')
         .replace(/\r\n/g, '\n')
@@ -238,7 +409,7 @@ export function extractChatGptFromDocument(
     }
 
     for (const { token, rendered } of codePlaceholders) {
-      bodyText = bodyText.replace(token, rendered.trim());
+      bodyText = bodyText.replace(token, `\n${rendered.trim()}\n`);
     }
     bodyText = bodyText.replace(/\n{3,}/g, '\n\n').trim();
 

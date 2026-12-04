@@ -188,4 +188,54 @@ describe('ChatGPT M3 multi-strategy DOM extractor', () => {
     expect(repeat.outcome).toBe('unchanged');
     expect(repeat.newMessages).toHaveLength(0);
   });
+
+  it('formats headings, lists, tables, pre-less code cards cleanly and ignores citation link thumbnails', () => {
+    const html = `
+      <!doctype html>
+      <html>
+        <head><title>ESP8266 TFT Connections - ChatGPT</title></head>
+        <body>
+          <main>
+            <section data-turn-id="t-1" data-turn="user">
+              <div class="whitespace-pre-wrap">How do I start?</div>
+            </section>
+            <section data-turn-id="t-2" data-turn="assistant">
+              <div class="markdown">
+                <h3>1. Commands</h3>
+                <p>Run this first:</p>
+                <div class="code-card">
+                  <div class="header">Bash</div>
+                  <div class="body"><code class="language-bash">git status
+git pull</code></div>
+                </div>
+                <ol>
+                  <li>Open terminal</li>
+                  <li>Verify output</li>
+                </ol>
+                <table>
+                  <thead><tr><th>TFT pin</th><th>NodeMCU pin</th></tr></thead>
+                  <tbody><tr><td>VCC</td><td>3V3</td></tr><tr><td>GND</td><td>GND</td></tr></tbody>
+                </table>
+                <a href="https://example.com/guide"><img alt="Instructables Thumbnail" src="https://example.com/thumb.jpg" /></a>
+                <img alt="Circuit wiring diagram" src="https://example.com/diagram.png" />
+              </div>
+            </section>
+          </main>
+        </body>
+      </html>
+    `;
+
+    const result = extractChatGptFromDocument(parseHtml(html), 'https://chatgpt.com/c/iot-123');
+    expect(result.kind).toBe('extracted');
+    if (result.kind !== 'extracted') return;
+
+    const assistantText = result.messages[1]!.text;
+    expect(assistantText).toContain('1. Commands\n\nRun this first:');
+    expect(assistantText).toContain('```bash\ngit status\ngit pull\n```');
+    expect(assistantText).not.toContain('Bashgit');
+    expect(assistantText).toContain('1. Open terminal\n2. Verify output');
+    expect(assistantText).toContain('TFT pin | NodeMCU pin\nVCC | 3V3\nGND | GND');
+    expect(assistantText).not.toContain('Instructables Thumbnail');
+    expect(assistantText).toContain('[Image: Circuit wiring diagram]');
+  });
 });

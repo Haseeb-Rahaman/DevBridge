@@ -705,7 +705,9 @@ describe('App project management workflow', () => {
     await user.click(screen.getByRole('button', { name: '2. Load context into open AI' }));
     expect(await screen.findByText(/Loaded 2 message\(s\)/i)).toBeInTheDocument();
     expect(insertedPrompts).toHaveLength(1);
+    expect(insertedPrompts[0].text).toContain('Continue helping me with "IoT Plant Monitor"');
     expect(insertedPrompts[0].text).toContain('Idea 2: ESP32 Smart Plant Monitor.');
+    expect(insertedPrompts[0].text).toContain('--- MY NEXT QUESTION / TASK ---');
 
     // Save Gemini follow-up too, verifying second capture also appears immediately.
     await user.click(screen.getByRole('button', { name: '1. Save open AI chat' }));

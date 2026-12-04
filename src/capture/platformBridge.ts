@@ -198,6 +198,19 @@ async function resolveActiveTabUrl(
   }
 }
 
+export async function detectActivePlatform(
+  bridge: PlatformScriptingBridge = createDefaultPlatformBridge(),
+): Promise<SupportedActivePlatform | null> {
+  try {
+    const tab = await bridge.queryActiveTab();
+    if (!tab || typeof tab.id !== 'number') return null;
+    const resolved = await resolveActiveTabUrl(tab, bridge);
+    return detectPlatformFromUrl(resolved.url);
+  } catch {
+    return null;
+  }
+}
+
 export async function captureActivePlatformTab(
   bridge: PlatformScriptingBridge = createDefaultPlatformBridge(),
 ): Promise<UnifiedCaptureTabResult> {
